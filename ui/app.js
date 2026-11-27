@@ -104,20 +104,37 @@
       field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
       h("button", { class: "btn", type: "submit" }, "Create the owner account")), async (d) => { await api("/api/setup", { method: "POST", body: d }); twoStepPage(); }));
   }
+  // Company sign-in is a plain link: the server sends the browser to the company login and back.
+  const ssoOn = () => !!(STATE && STATE.sso && STATE.sso.enabled);
+  const ssoLink = (text) => h("a", { class: "btn wide", href: "/api/sso/start" }, text);
+  const orLine = (text) => h("p", { class: "or", text });
   function loginPage() {
     const code = field("Code from your authenticator app", input("code", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes.");
-    authPage("Sign in", "Your organisation's control over every AI model and agent.", submitter(h("form", { class: "f" },
+    const form = submitter(h("form", { class: "f" },
       field("Email", input("email", { type: "email", required: true, autocomplete: "email" })),
       field("Password", input("password", { type: "password", required: true, autocomplete: "current-password" })), code,
-      h("button", { class: "btn", type: "submit" }, "Sign in")), async (d) => {
+      h("button", { class: ssoOn() ? "btn ghost" : "btn", type: "submit" }, "Sign in with password")), async (d) => {
       const r = await api("/api/login", { method: "POST", body: d });
       if (r.twoStepNeeded) twoStepPage(); else boot();
-    }));
+    });
+    authPage("Sign in", "Your organisation's control over every AI model and agent.", ssoOn()
+      ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with an ObeyMe password"), form)
+      : form);
   }
   function invitePage(t) {
-    authPage("Join your organisation", "You were invited to ObeyMe.", submitter(h("form", { class: "f" },
+    const form = submitter(h("form", { class: "f" },
       field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      h("button", { class: "btn", type: "submit" }, "Join")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, password: d.password } }); history.replaceState(null, "", "/"); twoStepPage(); }));
+      h("button", { class: ssoOn() ? "btn ghost" : "btn", type: "submit" }, "Join with a password")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, password: d.password } }); history.replaceState(null, "", "/"); twoStepPage(); });
+    authPage("Join your organisation", "You were invited to ObeyMe.", ssoOn()
+      ? h("div", {}, ssoLink(`Join with ${STATE.sso.label}`), h("p", { class: "small muted mt", text: "Sign in with the work email the invitation was sent to." }), orLine("or choose an ObeyMe password"), form)
+      : form);
+  }
+  // After company sign-in, people who already use ObeyMe's two-step login enter their code.
+  function codePage() {
+    authPage("One more step", "Enter the code from your authenticator app.", submitter(h("form", { class: "f" },
+      field("6-digit code", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes."),
+      h("button", { class: "btn", type: "submit" }, "Continue"),
+      h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Cancel")), async (d) => { await api("/api/2fa/verify", { method: "POST", body: d }); boot(); }));
   }
   async function twoStepPage() {
     const s = await api("/api/2fa/start", { method: "POST", body: {} });
@@ -388,12 +405,13 @@
         bk.backups.length ? h("div", { class: "rows" }, bk.backups.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t mono", text: x.name }), h("div", { class: "m", text: `${(x.size / 1024).toFixed(0)} KB, ${when(x.at)}` })), h("a", { class: "btn ghost small", href: `/api/backups/${encodeURIComponent(x.name)}` }, "Download")))) : h("p", { class: "muted", text: "No backup yet." }),
         h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async (e) => { e.target.disabled = true; try { await api("/api/backups", { method: "POST", body: {} }); toast("Backup made."); render(); } catch (x) { toast(x.message, true); e.target.disabled = false; } } }, "Make a backup now")));
     }
+    const ssoCard = CAN.members ? await companySignInCard() : null;
     shell(h("div", {},
       CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1" } }); toast("Saved."); } }, "Save")))) : null,
       members ? h("div", { class: "card" }, h("h2", { text: "People" }), h("p", { class: "sub", text: "Everyone signs in with two-step login." }),
         h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Name" }), h("th", { text: "Role" }), h("th", { text: "Two-step" }), h("th", { text: "Last sign-in" }), h("th"))),
-          h("tbody", {}, members.members.map((m) => h("tr", {}, h("td", {}, h("b", { text: m.name }), h("div", { class: "small muted", text: m.email })), h("td", { text: m.role }), h("td", { text: m.twoStep ? "On" : "Not yet" }), h("td", { text: m.lastLoginAt ? when(m.lastLoginAt) : "Never" }),
+          h("tbody", {}, members.members.map((m) => h("tr", {}, h("td", {}, h("b", { text: m.name }), h("div", { class: "small muted", text: m.company ? `${m.email}, company login` : m.email })), h("td", { text: m.role }), h("td", { text: m.twoStep ? "On" : "Not yet" }), h("td", { text: m.lastLoginAt ? when(m.lastLoginAt) : "Never" }),
             h("td", {}, m.id !== ME.id ? h("button", { class: `btn small ${m.disabled ? "" : "danger"}`, type: "button", onclick: async () => { try { await api(`/api/members/${m.id}`, { method: "PATCH", body: { disabled: !m.disabled } }); render(); } catch (e) { toast(e.message, true); } } }, m.disabled ? "Restore access" : "Remove access") : null)))))),
         members.invites.length ? h("p", { class: "small muted mt", text: `Waiting to join: ${members.invites.map((i) => `${i.email} (${i.role})`).join(", ")}` }) : null,
         h("h3", { class: "mt", text: "Invite someone" }), h("div", { class: "mt" }, inviteForm), inviteOut) : null,
@@ -401,9 +419,38 @@
         h("dt", { text: "Master key" }), h("dd", { text: s.keyFromEnv ? "Set by your operators (OBEYME_DATA_KEY)." : "A file on this server. Setting OBEYME_DATA_KEY keeps it apart from the data." }))),
       backupsCard,
       aboutCard(),
-      h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}. Two-step login is on.` }),
-        h("h3", { text: "Change your password" }), h("div", { class: "mt" }, pwForm), h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out")))),
+      ssoCard,
+      h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}.${ME.company ? " You sign in with your company login." : ""} Two-step login is on.` }),
+        ME.password ? [h("h3", { text: "Change your password" }), h("div", { class: "mt" }, pwForm)] : null, h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out")))),
     "Settings", "People, what is kept, and connected products.");
+  }
+
+  async function companySignInCard() {
+    const r = await api("/api/sso/config");
+    const c = r.config || {};
+    const f = h("form", { class: "f mt" },
+      field("Button text", input("label", { value: c.label || "", placeholder: "Microsoft, Google, Okta..." }), "Shown as \"Sign in with ...\" on the sign-in page."),
+      field("Issuer address", input("issuer", { required: true, value: c.issuer || "", placeholder: "https://login.microsoftonline.com/<tenant id>/v2.0", autocomplete: "off" }), "From your company login's app registration. Google: https://accounts.google.com"),
+      h("div", { class: "two" },
+        field("Client id", input("clientId", { required: true, value: c.clientId || "", autocomplete: "off" })),
+        field("Client secret", input("clientSecret", { type: "password", autocomplete: "new-password", placeholder: c.hasSecret ? "Saved. Leave empty to keep it" : "" }), "Sealed on this server and never shown again.")),
+      field("Allowed email domains", input("domains", { required: true, value: (c.domains || []).join(", "), placeholder: "yourbank.ng" }), "Only people with these email addresses can come in."),
+      field("New people", select("autoJoin", [["", "Only invited people and members"], ["viewer", "Anyone from these domains, as viewer"], ["approver", "Anyone from these domains, as approver"], ["auditor", "Anyone from these domains, as auditor"]], c.autoJoin || "")),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "trustMfa", checked: !!c.trustMfa }), " Trust the company's two-step login (skip ObeyMe's code when the company login says it checked a second factor)"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "ssoOnly", checked: !!c.ssoOnly }), " Require company sign-in (passwords stop working, except for owners, so you are never locked out)"),
+      h("div", { class: "btns" }, h("button", { class: "btn", type: "submit" }, r.enabled ? "Save" : "Turn on company sign-in"),
+        h("button", { class: "btn ghost", type: "button", onclick: async (e) => { const b = e.target; b.disabled = true; try { const t = await api("/api/sso/test", { method: "POST", body: { issuer: f.issuer.value } }); toast(t.ok ? `Reached ${t.authorization}. The settings and keys are readable.` : t.error, !t.ok); } catch (x) { toast(x.message, true); } finally { b.disabled = false; } } }, "Test the connection"),
+        r.enabled ? h("button", { class: "btn danger", type: "button", onclick: async () => { if (!confirm("Turn off company sign-in? People use their ObeyMe password again, and people who joined with the company login cannot sign in until it is back.")) return; await api("/api/sso/config", { method: "DELETE" }); STATE.sso = { enabled: false }; toast("Company sign-in is off."); render(); } }, "Turn off") : null));
+    submitter(f, async (d) => {
+      const body = { ...d, trustMfa: !!d.trustMfa, ssoOnly: !!d.ssoOnly };
+      const n = await api("/api/sso/config", { method: "PUT", body });
+      STATE.sso = { enabled: true, label: n.config.label };
+      toast("Company sign-in saved. Try it in a private window before requiring it."); render();
+    });
+    return h("div", { class: "card" }, h("h2", { text: "Company sign-in" }),
+      h("p", { class: "sub", text: "Staff sign in with the login they already use: Microsoft Entra ID, Google Workspace, Okta, Keycloak or any OpenID Connect provider. When someone leaves, removing them there stops them here at their next sign-in (a session lasts at most 12 hours; remove their access here to stop them at once)." }),
+      copyBox("Redirect address to register", r.redirectUri, "Add this in your company login's app registration (Web platform)."),
+      r.enabled ? h("p", { class: "small muted mt", text: `On since ${new Date(c.at).toLocaleString()}, set by ${c.by}.` }) : null, f);
   }
 
   function aboutCard() {
@@ -432,7 +479,7 @@
     STATE = s;
     if (s.setup) return setupPage();
     if (!s.user) return inv ? invitePage(inv[1]) : loginPage();
-    if (s.twoStepNeeded) return twoStepPage();
+    if (s.twoStepNeeded) return s.user.twoStep ? codePage() : twoStepPage();
     const me = await api("/api/me");
     ME = me.user; CAN = me.can;
     const v = location.hash.slice(1);

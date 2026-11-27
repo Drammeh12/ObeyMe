@@ -205,4 +205,4 @@ export function setGrant(a: Agent, b: any): Grant[] {
   return grants(a.id);
 }
 
-export const publicUser = (u: User) => ({ id: u.id, email: u.email, name: u.name, role: u.role, twoStep: u.twoStep, disabled: u.disabled, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt });
+export const publicUser = (u: User) => ({ id: u.id, email: u.email, name: u.name, role: u.role, twoStep: u.twoStep, disabled: u.disabled, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, company: u.company, password: u.password });

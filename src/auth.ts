@@ -35,8 +35,8 @@ export const ROLE_TEXT: Record<Role, string> = {
   viewer: "Read everything; change nothing",
 };
 
-export interface User { id: string; email: string; name: string; role: Role; twoStep: boolean; disabled: boolean; createdAt: string; lastLoginAt: string | null }
-const toUser = (r: any): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, twoStep: !!r.totp_secret, disabled: !!r.disabled, createdAt: r.created_at, lastLoginAt: r.last_login_at });
+export interface User { id: string; email: string; name: string; role: Role; twoStep: boolean; disabled: boolean; createdAt: string; lastLoginAt: string | null; company: boolean; password: boolean }
+const toUser = (r: any): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, twoStep: !!r.totp_secret, disabled: !!r.disabled, createdAt: r.created_at, lastLoginAt: r.last_login_at, company: !!r.sso_iss, password: !!r.pass_hash });
 export const userById = (uid: string): User | null => { const r = db.prepare("SELECT * FROM users WHERE id = ?").get(uid); return r ? toUser(r) : null; };
 export const users = (): User[] => (db.prepare("SELECT * FROM users ORDER BY created_at").all() as any[]).map(toUser);
 const count = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
@@ -104,8 +104,16 @@ export function login(email: string, password: string, code: string, ip: string)
   const r = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email).trim().toLowerCase()) as any;
   const ok = checkPassword(String(password), r?.pass_hash ?? null);
   if (!r || !ok || r.disabled) throw new HttpError(401, "Email or password is not right.", "bad_login");
+  // With company sign-in required, only owners keep a password, as the way in if the company login fails.
+  if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button.", "sso_only");
   if (!r.totp_secret) return { token: startSession(r.id, ip, false), user: toUser(r), twoStep: false };
-  const c = String(code ?? "").trim();
+  checkSecondFactor(r, String(code ?? ""));
+  return { token: startSession(r.id, ip, true), user: toUser(r), twoStep: true };
+}
+
+/** Checks an authenticator code or a recovery code, so it can never be used twice. */
+function checkSecondFactor(r: any, code: string): void {
+  const c = code.trim();
   if (!c) throw new HttpError(401, "Enter the 6-digit code from your authenticator app.", "code_needed");
   if (/^\d{6}$/.test(c)) {
     const step = verifyCode(open(r.totp_secret, `totp:${r.id}`), c, r.totp_last_step);
@@ -117,12 +125,47 @@ export function login(email: string, password: string, code: string, ip: string)
     if (!list.includes(h)) throw new HttpError(401, "That code is not right, or was already used.", "bad_code");
     db.prepare("UPDATE users SET recovery = ? WHERE id = ?").run(JSON.stringify(list.filter((x) => x !== h)), r.id);
   }
-  return { token: startSession(r.id, ip, true), user: toUser(r), twoStep: true };
+}
+
+/** After company sign-in: the person's ObeyMe code completes the session. */
+export function verifySecondStep(u: User, code: string, tokenHash: string): void {
+  const r = db.prepare("SELECT * FROM users WHERE id = ?").get(u.id) as any;
+  if (!r?.totp_secret) throw new HttpError(400, "Set up two-step login first.", "no_two_step");
+  // 400, not 401: the person is signed in, only the code is wrong (401 would send the dashboard back to the sign-in page).
+  try { checkSecondFactor(r, code); } catch (e) { if (e instanceof HttpError) throw new HttpError(400, e.message, e.code); throw e; }
+  db.prepare("UPDATE sessions SET two_step = 1 WHERE token_hash = ?").run(tokenHash);
+}
+
+// ---- people who sign in with their company login ----
+export function userBySso(iss: string, sub: string): User | null {
+  const r = db.prepare("SELECT * FROM users WHERE sso_iss = ? AND sso_sub = ?").get(iss, sub);
+  return r ? toUser(r) : null;
+}
+export function userByEmail(email: string): User | null {
+  const r = db.prepare("SELECT * FROM users WHERE email = ?").get(email.toLowerCase());
+  return r ? toUser(r) : null;
+}
+export const linkSso = (uid: string, iss: string, sub: string) => db.prepare("UPDATE users SET sso_iss = ?, sso_sub = ? WHERE id = ?").run(iss, sub, uid);
+/** A person created by company sign-in has no ObeyMe password. */
+export function createSsoUser(email: string, name: string, role: Role, iss: string, sub: string): User {
+  const e = email.trim().toLowerCase();
+  if (!validEmail(e)) throw new HttpError(400, "The company login did not give a valid email address.", "bad_email");
+  const uid = newId("usr");
+  db.prepare("INSERT INTO users (id, email, name, role, pass_hash, created_at, sso_iss, sso_sub) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)").run(uid, e, clip(name, 80) || e.split("@")[0], role, now(), iss, sub);
+  return userById(uid)!;
+}
+/** An invitation for this email, used up when the person joins by company sign-in. */
+export function takeInvite(email: string): Role | null {
+  const r = db.prepare("SELECT * FROM invites WHERE email = ? AND expires_at > ?").get(email.toLowerCase(), now()) as any;
+  if (!r) return null;
+  db.prepare("DELETE FROM invites WHERE token_hash = ?").run(r.token_hash);
+  return r.role;
 }
 
 /** Changes the password after checking the current one; other sessions end. */
 export function changePassword(u: User, current: string, next: string, keepTokenHash: string): void {
   const r = db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(u.id) as any;
+  if (!r?.pass_hash) throw new HttpError(400, "You sign in with your company login, so you have no ObeyMe password to change.", "no_password");
   if (!checkPassword(current, r?.pass_hash ?? null)) throw new HttpError(400, "Your current password is not right.", "bad_password");
   if (current === next) throw new HttpError(400, "Choose a new password, different from the current one.", "same_password");
   db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(hashPassword(checkNewPassword(next)), u.id);
@@ -131,6 +174,7 @@ export function changePassword(u: User, current: string, next: string, keepToken
 
 // ---- two-step login ----
 export function startTwoStep(u: User): { secret: string; uri: string } {
+  if (u.twoStep) throw new HttpError(400, "Two-step login is already on for you.", "already_on");
   const secret = newTotpSecret();
   setSetting(`pending_totp:${u.id}`, seal(secret, `pending:${u.id}`));
   return { secret, uri: otpauthUri(secret, u.email) };
@@ -164,6 +208,7 @@ const clip = (s: string, n: number) => String(s ?? "").trim().slice(0, n);
 export function acceptInvite(t: string, password: string, ip: string): { token: string; user: User } {
   const r = db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(sha256(String(t))) as any;
   if (!r || Date.parse(r.expires_at) < Date.now()) throw new HttpError(404, "This invitation is not valid any more. Ask for a new one.", "bad_invite");
+  if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button to join.", "sso_only");
   const u = insertUser(r.email, r.name || r.email.split("@")[0], r.role, password);
   db.prepare("DELETE FROM invites WHERE token_hash = ?").run(r.token_hash);
   return { token: startSession(u.id, ip, false), user: u };

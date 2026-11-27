@@ -113,6 +113,11 @@ const MIGRATIONS: string[] = [
    CREATE TRIGGER receipts_no_update BEFORE UPDATE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
    CREATE TRIGGER receipts_no_delete BEFORE DELETE ON receipts BEGIN SELECT RAISE(ABORT, 'receipts are append-only'); END;
    CREATE TABLE prompts (receipt_id TEXT PRIMARY KEY, sealed TEXT NOT NULL);`,
+
+  // 5: people who sign in with their company's login (OpenID Connect).
+  `ALTER TABLE users ADD COLUMN sso_iss TEXT;
+   ALTER TABLE users ADD COLUMN sso_sub TEXT;
+   CREATE UNIQUE INDEX users_sso ON users(sso_iss, sso_sub) WHERE sso_iss IS NOT NULL;`,
 ];
 
 function migrate(): void {

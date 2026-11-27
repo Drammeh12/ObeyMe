@@ -18,7 +18,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.2)
+## What works today (version 0.3)
 
 | | Status |
 |---|---|
@@ -39,12 +39,13 @@ The tools that exist were built for other countries' rules, often run from abroa
 | Sovereignty Receipts: append-only, linked by hash, signed with Ed25519, public key published, offline verifier | Working |
 | Prompts: keep nothing, keyed fingerprints (default), or a sealed copy with personal details hidden | Working |
 | Dashboard for phone and desktop; people with roles (owner, admin, approver, auditor, viewer); two-step login required for everyone; password change that ends other sessions | Working |
+| Company sign-in for staff (OpenID Connect: Microsoft Entra ID, Google Workspace, Okta, Keycloak and others), with PKCE and signature checks, invitations or automatic joining by email domain, an option to require it (owners keep a password as the way in), and an option to trust the company's own two-step login | Working, tested against a stand-in provider |
 | The sovereignty statement on every screen, and a public page explaining how data is handled (`/trust`) | Working |
 | Sovereign AI Readiness Check: a review of the installation with fixes tied to NITDA, CBN and NDPA, and a scan of proxy or DNS logs for AI services used around ObeyMe (the log is never stored); printable | Working |
 | Encrypted backups (daily by default, newest 7 kept, downloadable, restore tool that needs the master key) | Working |
 | Reports to Lucent Shield (unknown keys, refused actions, provider failures), where Detective opens incidents | Working, tested against a real Lucent Shield |
 | Runs on Bash Cloud as it is (Node.js 22, its port, its persistent disk) | Working |
-| Image and audio models; single sign-on for staff (OIDC); signed offline update packages; an MCP gateway for agent tools | Planned |
+| Image and audio models; signed offline update packages; an MCP gateway for agent tools; SAML sign-in; automatic removal of leavers (SCIM) | Planned |
 | Infrastructure registry, data source catalogue, private AI applications with document search | Planned (see the blueprint) |
 | Hardware key storage (HSM), government-controlled keys for Level 4, offline signed update packages | Planned |
 | Several organisations on one installation | Not planned for now: each organisation runs its own |
@@ -57,7 +58,7 @@ Needs Node.js 22.13 or newer. There are no packages to install.
 
 ```bash
 npm start
-# ObeyMe v0.1.0 on http://localhost:4700
+# ObeyMe v0.3.0 on http://localhost:4700
 #   No owner yet. Open the dashboard and use this one-time setup code: ...
 ```
 
@@ -67,6 +68,8 @@ Open the dashboard, enter the setup code, create the owner account and turn on t
 2. **Models**: give each model the name agents will use. Add the same name on several providers to let ObeyMe choose by data level.
 3. **Agents**: register each agent and copy its key.
 4. **Tools** (optional): add the actions agents may ask for, and set each agent's permissions.
+
+To let staff sign in with the company's own login, open **Settings, Company sign-in**: copy the redirect address into a new app registration in Microsoft Entra ID, Google, Okta or Keycloak, then paste back the issuer address, client id and secret, and the email domains allowed in. Invite people as before; they join with the company login. Try it in a private window before turning on "Require company sign-in".
 
 Then point the app at ObeyMe instead of the AI provider:
 
@@ -97,7 +100,7 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `OBEYME_DATA_KEY` | Master key, 32 random bytes in base64 (`openssl rand -base64 32`). Recommended: keeps the key apart from the data |
 | `OBEYME_RECEIPT_KEY` | Optional Ed25519 private key (PEM) for signing receipts; else a file in the data directory |
 | `OBEYME_SETUP_CODE` | Optional fixed setup code for the first owner; else one is printed at start |
-| `OBEYME_PUBLIC_URL` | Public address (https sets Secure cookies and HSTS) |
+| `OBEYME_PUBLIC_URL` | Public address (https sets Secure cookies and HSTS); also gives the company sign-in redirect address |
 | `OBEYME_LOCATION` | Where ObeyMe itself runs: `on_premises`, `nigeria` or `outside` (on Bash Cloud the default is `outside`) |
 | `OBEYME_PLACE` | A description shown to people, such as "Lagos, Rack Centre" |
 | `OBEYME_AUTHORISATION_REF` | NITDA authorisation that lets an installation outside Nigeria carry Level 2 |

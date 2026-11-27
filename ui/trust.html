@@ -38,6 +38,9 @@
     <h2 class="mt">Sovereignty Receipts</h2>
     <p>Every decision gets a receipt: who acted, on whose authority, at which level, where the data was processed, which rule decided, and what happened. Receipts cannot be edited, each includes the one before it, and each is signed with this installation's key, published at <a href="/.well-known/obeyme-receipt-key">/.well-known/obeyme-receipt-key</a>. An auditor can check an export on their own computer. A receipt proves the record was not changed after it was written; it records what ObeyMe saw and decided.</p>
 
+    <h2 class="mt">Who can sign in</h2>
+    <p>Only people an owner or admin let in, each with a role: owner, admin, approver, auditor or viewer. Everyone uses two-step login. Staff can sign in with the login their organisation already uses (Microsoft Entra ID, Google Workspace, Okta, Keycloak or another OpenID Connect provider), so leavers are removed in one place. ObeyMe checks the signature on every company sign-in itself, and never sees the person's company password.</p>
+
     <h2 class="mt">Watched by Lucent Shield</h2>
     <p>Lucent Shield, Bash Lucent's security product, can receive ObeyMe's security events: unknown agent keys, actions refused for going beyond an agent's authority, and AI provider failures. Its Detective turns them into incidents for the security team. Only counts, addresses and short descriptions are sent, never prompts, answers, keys or what agents send to tools.</p>
 

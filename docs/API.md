@@ -64,7 +64,18 @@ The tool should also refuse an `action` id it has already processed.
 
 Session cookie, two-step login required, same-site requests only. Roles: owner and admin (everything), approver (approve actions), auditor (read and export receipts), viewer (read).
 
-`/api/setup`, `/api/login`, `/api/invite/accept`, `/api/2fa/start`, `/api/2fa/confirm`, `/api/logout`, `/api/me`, `/api/overview`, `/api/providers` (GET, POST, PATCH `/:id`, POST `/:id/test`), `/api/models` (POST, DELETE `/:id`), `/api/agents` (GET, POST, GET and PATCH `/:id`, POST `/:id/pause|resume|revoke|rekey`, PUT `/:id/grants`), `/api/tools` (GET, POST, DELETE `/:id`), `/api/actions` (GET, GET `/:id`, POST `/:id/approve|reject`), `/api/delegations` (GET, POST `/:id/revoke`), `/api/receipts` (GET, GET `/:id`, GET `/verify`, GET `/export`), `/api/kill` (POST `{on, reason}`), `/api/settings` (GET, PUT `{logging, delegation}`), `/api/members` (GET, POST `/invite`, PATCH `/:id`), `/api/password` (POST `{current, password}`), `/api/backups` (GET, POST, GET `/:name`), `/api/readiness` (GET), `/api/readiness/scan` (POST `{log}`). `/api/state` is public and includes where the installation runs.
+`/api/setup`, `/api/login`, `/api/invite/accept`, `/api/2fa/start`, `/api/2fa/confirm`, `/api/2fa/verify` (POST `{code}`: the ObeyMe code after company sign-in), `/api/logout`, `/api/me`, `/api/overview`, `/api/providers` (GET, POST, PATCH `/:id`, POST `/:id/test`), `/api/models` (POST, DELETE `/:id`), `/api/agents` (GET, POST, GET and PATCH `/:id`, POST `/:id/pause|resume|revoke|rekey`, PUT `/:id/grants`), `/api/tools` (GET, POST, DELETE `/:id`), `/api/actions` (GET, GET `/:id`, POST `/:id/approve|reject`), `/api/delegations` (GET, POST `/:id/revoke`), `/api/receipts` (GET, GET `/:id`, GET `/verify`, GET `/export`), `/api/kill` (POST `{on, reason}`), `/api/settings` (GET, PUT `{logging, delegation}`), `/api/members` (GET, POST `/invite`, PATCH `/:id`), `/api/password` (POST `{current, password}`), `/api/backups` (GET, POST, GET `/:name`), `/api/readiness` (GET), `/api/readiness/scan` (POST `{log}`), `/api/sso/config` (GET; PUT `{issuer, clientId, clientSecret, domains, autoJoin, ssoOnly, trustMfa, label}`; DELETE), `/api/sso/test` (POST `{issuer}`). `/api/state` is public and includes where the installation runs and whether company sign-in is on.
+
+### Company sign-in (OpenID Connect)
+
+`GET /api/sso/start` sends the browser to the company login; `GET /api/sso/callback` is where it comes back. Register the callback address (shown in Settings, `OBEYME_PUBLIC_URL` + `/api/sso/callback`) as a Web redirect address in the company login's app registration. ObeyMe uses the authorisation code flow with PKCE (S256), a one-time state and nonce kept for 10 minutes, and checks the ID token's signature against the provider's published keys (RS256/384/512, PS256/384/512, ES256/384/512; tokens signed with "none" or a shared secret are refused), its issuer, audience, expiry and nonce. The email comes from `email`, or `preferred_username` / `upn` for Microsoft Entra ID, and must be in an allowed domain.
+
+| Provider | Issuer address |
+|---|---|
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` |
+| Google Workspace | `https://accounts.google.com` |
+| Okta | `https://<your org>.okta.com` (or the authorisation server's issuer) |
+| Keycloak | `https://<host>/realms/<realm>` |
 
 ## Checking receipts offline
 

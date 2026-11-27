@@ -14,11 +14,14 @@ import * as shield from "./shield.ts";
 import * as install from "./location.ts";
 import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
+import * as sso from "./sso.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
 const loginLimit = limiter(10, 15 * 60_000);
 const anyLimit = limiter(600, 60_000);
+// Generous: a whole office may sign in from one address at 9am. The password check happens at the company login.
+const ssoLimit = limiter(300, 15 * 60_000);
 
 type Who = { user: auth.User; twoStep: boolean; tokenHash: string; ip: string };
 const actor = (w: Who) => ({ id: w.user.id, email: w.user.email });
@@ -61,7 +64,7 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, version: VERSION }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, version: VERSION }), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
@@ -84,6 +87,12 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
         throw e;
       }
     }
+    if (method === "GET" && (path === "/api/sso/start" || path === "/api/sso/callback")) {
+      if (!ssoLimit(`sso:${ip}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
+      if (path === "/api/sso/start") await sso.start(req, res);
+      else await sso.callback(req, res, url, ip);
+      return true;
+    }
     if (method === "POST" && path === "/api/invite/accept") {
       if (!loginLimit(`invite:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
@@ -97,6 +106,13 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     if (!s) throw new HttpError(401, "Please sign in.", "signed_out");
     const w: Who = { ...s, ip };
     if (method === "POST" && path === "/api/logout") return auth.endSession(s.tokenHash), json(res, 200, { ok: true }, { "Set-Cookie": sessionCookie("", 0) }), true;
+    if (method === "POST" && path === "/api/2fa/verify") {
+      if (!loginLimit(`verify:${w.user.id}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      try { auth.verifySecondStep(w.user, String((await readJson(req)).code ?? ""), s.tokenHash); }
+      catch (e) { shield.loginFailed(ip, w.user.email); throw e; }
+      shield.loginOk(ip, w.user.email);
+      return json(res, 200, { ok: true }), true;
+    }
     if (method === "POST" && path === "/api/2fa/start") return json(res, 200, auth.startTwoStep(w.user)), true;
     if (method === "POST" && path === "/api/2fa/confirm") {
       const codes = auth.confirmTwoStep(w.user, String((await readJson(req)).code ?? ""), s.tokenHash);
@@ -325,6 +341,22 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
       record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}.`);
       return json(res, 200, { ok: true }), true;
     }
+
+    // ---------- company sign-in ----------
+    if (path === "/api/sso/config" && method === "GET") { need(w, "manage"); return json(res, 200, sso.publicConfig(req.headers.host)), true; }
+    if (path === "/api/sso/config" && method === "PUT") {
+      need(w, "members");
+      const c = sso.save(await readJson(req), w.user);
+      record(w, "admin.sso-configured", `${w.user.name} set company sign-in to ${c.issuer} for ${c.domains.join(", ")}; new people ${c.autoJoin ? `join as ${c.autoJoin}` : "need an invitation"}${c.ssoOnly ? "; passwords off except for owners" : ""}${c.trustMfa ? "; the company's two-step login is trusted" : ""}.`, { issuer: c.issuer, domains: c.domains, autoJoin: c.autoJoin, ssoOnly: c.ssoOnly, trustMfa: c.trustMfa });
+      return json(res, 200, sso.publicConfig(req.headers.host)), true;
+    }
+    if (path === "/api/sso/config" && method === "DELETE") {
+      need(w, "members");
+      sso.remove();
+      record(w, "admin.sso-removed", `${w.user.name} turned off company sign-in; people use their ObeyMe password again.`);
+      return json(res, 200, sso.publicConfig(req.headers.host)), true;
+    }
+    if (path === "/api/sso/test" && method === "POST") { need(w, "members"); return json(res, 200, await sso.test((await readJson(req)).issuer)), true; }
 
     // ---------- members ----------
     if (path === "/api/members" && method === "GET") { need(w, "members"); return json(res, 200, { members: auth.users().map(reg.publicUser), invites: auth.invites(), roles: auth.ROLE_TEXT }), true; }
