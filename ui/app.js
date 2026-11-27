@@ -76,9 +76,18 @@
     const where = f.demo ? `This demonstration runs ${f.location === "unknown" ? "where its operator chose" : runs}. It allows every level only so the rules can be shown, with made-up data.`
       : f.location === "unknown" ? "Where this installation runs has not been stated." : `This installation runs ${runs}, so it may carry data up to Level ${f.maxLevel}.`;
     return h("footer", { class: "sov" },
-      h("p", {}, h("b", { text: "Built around NITDA's data levels. " }), "ObeyMe uses the four data levels of NITDA's National Digital Cloud Policy (2026). Level 3 and 4 data goes only to AI models in Nigeria or on your own premises; data goes abroad only at Level 1, or at Level 2 with NITDA's authorisation. BVNs, NINs, bank account and card numbers are treated as Level 3, in line with the CBN's rule that payment data stays in Nigeria. Personal details can be hidden before anything is sent, and prompts are kept only as keyed fingerprints unless you choose otherwise, supporting your duties under the Nigeria Data Protection Act 2023."),
+      rulesLine(),
       h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield." : "Security events can be watched by Lucent Shield once it is connected.", " Every decision is recorded in a signed Sovereignty Receipt."),
       h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
+  }
+  // One line about the rules, with a link to the page that explains them in full.
+  function rulesLine() {
+    const shield = document.createElementNS(svgNS, "svg");
+    shield.setAttribute("viewBox", "0 0 46 52"); shield.setAttribute("class", "rs-shield"); shield.setAttribute("aria-hidden", "true");
+    const a = document.createElementNS(svgNS, "path"); a.setAttribute("d", "M23 2 43 9v15c0 13-8 22-20 26C11 46 3 37 3 24V9Z"); a.setAttribute("fill", "#2f6fe0");
+    const b = document.createElementNS(svgNS, "path"); b.setAttribute("d", "m14 26 6 6 12-13"); b.setAttribute("fill", "none"); b.setAttribute("stroke", "#fff"); b.setAttribute("stroke-width", "4"); b.setAttribute("stroke-linecap", "round"); b.setAttribute("stroke-linejoin", "round");
+    shield.append(a, b);
+    return h("a", { class: "rules-line", href: "/nitda" }, shield, h("span", {}, h("b", { text: "Built around NITDA's data levels" }), h("small", {}, "NITDA, the CBN and the Nigeria Data Protection Act. ", h("span", { class: "go", text: "Read about the rules" }))));
   }
   function notices() {
     const f = STATE && STATE.installation;
@@ -90,7 +99,10 @@
   }
 
   // ---------- signing in ----------
-  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), footer()))); }
+  // The sky behind the sign-in pages: slow orbits and a few sparks, drawn in CSS, still for people who ask for less motion.
+  const sky = () => h("div", { class: "sky", "aria-hidden": "true" }, h("i", { class: "orbit o1" }), h("i", { class: "orbit o2" }), h("i", { class: "orbit o3" }),
+    [1, 2, 3, 4, 5, 6, 7].map((n) => h("i", { class: `spark s${n}` })), h("i", { class: "glow g1" }), h("i", { class: "glow g2" }));
+  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), footer()))); }
   function submitter(f, fn) {
     const err = h("div", { class: "err", role: "alert" }); f.append(err);
     f.addEventListener("submit", async (e) => { e.preventDefault(); err.textContent = ""; const b = f.querySelector("button[type=submit]"); b.disabled = true; try { await fn(formData(f)); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } });
@@ -174,7 +186,7 @@
     const o = await api("/api/overview");
     KILL = o.kill; PENDING = o.pending;
     const stat = (n, l, cls) => h("div", { class: `card stat ${cls || ""}` }, h("b", { class: "num", text: String(n) }), h("span", { text: l }));
-    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#0b6e4f"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#1f5fbf"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#b42318"]];
+    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#7aa7ff"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#f87171"]];
     const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
       const ps = o.providers.filter((p) => p.location === k);
       return h("div", { vars: { "--c": c } }, h("h3", {}, h("i"), t), h("div", { class: "why", text: why }),

@@ -2,6 +2,11 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.5.0, 27 November 2026
+- A page on the rules ObeyMe is built around (/nitda): NITDA, the National Digital Cloud Policy and its four data levels (including that its sovereignty part awaits Presidential approval), the CBN's payment-data circular of 15 June 2026, the Nigeria Data Protection Act and GAID, what AI sovereignty means, and how ObeyMe applies each rule, with sources.
+- Dark blue all through, a moving sign-in page, and a short rules line linking to that page.
+- The new ObeyMe logo.
+
 ## 0.4.0, 27 November 2026
 - About page, Terms of use and Privacy notice, written around NITDA's National Digital Cloud Policy, the Nigeria Data Protection Act 2023 (with the NDPC's GAID 2025) and the CBN's rules, including how ObeyMe responds when those rules change.
 - A guided video of how ObeyMe works, from the sign-in page, the footer and the About page.

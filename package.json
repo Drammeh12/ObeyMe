@@ -1,6 +1,6 @@
 {
   "name": "obeyme",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "ObeyMe by Bash Lucent: sovereign AI control for Nigerian organisations. One API for every AI model and agent, routed by NITDA data level, with agent permissions, human approvals, revocation and signed Sovereignty Receipts.",
   "type": "module",
