@@ -201,3 +201,4 @@ body.g-lock { overflow: hidden; }
 .g-screen .ls-btn.ghost { background: transparent; color: #e7edf8; }
 .g-screen .ls-btn.red { background: #ef4444; color: #fff; }
 .g-btn.g-primary { background: #2f6fe0; border-color: #2f6fe0; color: #fff; }
+.ls-hero img.wordmark { width: 180px; height: auto; border-radius: 0; box-shadow: none; }

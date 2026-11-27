@@ -66,7 +66,7 @@
     box.querySelector("input, select, button:not(.close)")?.focus();
     return { box, close };
   }
-  const brand = () => h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), h("div", {}, "ObeyMe", h("small", { text: "Sovereign AI control, by Bash Lucent" })));
+  const brand = () => h("div", { class: "brand logo" }, h("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }), h("small", { text: "Sovereign AI control, by Bash Lucent" }));
 
   // ---------- the sovereignty statement, on every screen ----------
   function footer() {

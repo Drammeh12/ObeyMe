@@ -248,3 +248,12 @@ main.page .upd { color: var(--muted); font-size: 13.5px; }
 @media (max-width: 620px) { .toc ol { columns: 1; } }
 .tourlink { text-align: center; margin: -8px 0 16px; }
 .auth .tourlink .btn.ghost { background: transparent; color: #fff; border-color: #4a6396; }
+
+/* the ObeyMe logo (white and purple, drawn for dark backgrounds) */
+.brand.logo { display: grid; gap: 2px; justify-items: start; }
+.brand.logo img.wordmark { width: auto; height: 62px; }
+.brand.logo small { font-size: 11.5px; font-weight: 500; }
+.auth .brand.logo { justify-items: center; }
+.auth .brand.logo img.wordmark { height: 84px; }
+.site-top .brand.logo img.wordmark { height: 42px; }
+@media (max-width: 860px) { .side .brand.logo img.wordmark { height: 34px; } }

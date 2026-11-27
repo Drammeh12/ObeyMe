@@ -25,8 +25,7 @@
         say: "Hi, welcome to ObeyMe, by Bash Lucent. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside Nigeria's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
-            el("img", { src: "/icon.svg", alt: "" }),
-            el("h3", { text: "ObeyMe" }),
+            el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
             el("p", { text: "Sovereign AI control for Nigerian organisations" }),
             hidden(el("div", { class: "ls-toast", text: "Your data. Your AI. Your control." })));
           screen.append(hero);
@@ -152,8 +151,7 @@
         say: "ObeyMe runs on your own servers or in a Nigerian data centre, with no outside services unless you add them. It is built around NITDA's data levels, the CBN's rule that payment data stays in Nigeria, and the Nigeria Data Protection Act, and it changes when they change. Lucent Shield watches its security, and it is made by Bash Lucent. Thank you for watching.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
-            el("img", { src: "/icon.svg", alt: "" }),
-            el("h3", { text: "ObeyMe" }),
+            el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
             el("p", { text: "A Bash Lucent product" }),
             hidden(el("div", { class: "ls-toast", text: "Built around NITDA, CBN and NDPA rules" })));
           screen.append(hero);
