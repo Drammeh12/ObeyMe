@@ -183,3 +183,27 @@ main.docs p a + a { margin-left: 14px; }
 /* long addresses and ids wrap instead of pushing the page wider than a phone */
 main, .grid > * { min-width: 0; }
 .card, .row, .map { overflow-wrap: anywhere; }
+
+/* the API page */
+.hero-api { background: linear-gradient(135deg, var(--night) 0%, #15306a 100%); color: var(--night-text); border-color: var(--night-line); }
+.hero-api h2 { color: #fff; }
+.hero-api .sub { color: #b4c3e0; max-width: 70ch; }
+.hero-api .secret { background: rgba(255, 255, 255, .06); border-color: var(--night-line); color: #fff; }
+.hero-api .secret .mono { background: var(--night); color: #fff; font-size: 15px; }
+.hero-api .secret .muted { color: #9fb0cf; }
+.hero-api .btn.ghost { background: transparent; color: #fff; border-color: #4a6396; }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.facts > div { border: 1px solid var(--night-line); border-radius: 12px; padding: 12px; }
+.facts b { display: block; font-size: 22px; color: #fff; }
+.facts span { font-size: 13px; color: #9fb0cf; }
+@media (max-width: 620px) { .facts { grid-template-columns: 1fr; } }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+.tabs button { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: 14px; cursor: pointer; color: var(--ink2); }
+.tabs button[aria-selected="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.codewrap { position: relative; }
+.codewrap .copy { position: absolute; top: 8px; right: 8px; background: var(--night2); color: #fff; border-color: var(--night-line); }
+pre.code { max-height: none; white-space: pre; padding-top: 44px; }
+.answer { white-space: pre-wrap; }
+.verb { display: inline-block; font: 700 11.5px var(--mono); padding: 2px 7px; border-radius: 5px; }
+.verb.get { background: var(--blue-t); color: var(--blue); } .verb.post { background: var(--green-t); color: var(--green); }
+textarea.i.plain { font-family: var(--font); font-size: 15px; }

@@ -23,6 +23,7 @@ The tools that exist were built for other countries' rules, often run from abroa
 | | Status |
 |---|---|
 | Unified AI API, OpenAI-compatible (`/v1/models`, `/v1/chat/completions` with streaming, `/v1/embeddings`) | Working |
+| An API page in the dashboard: the installation's own API address, the model names to call, ready-to-copy code (Python, JavaScript, curl) and a "Try it" box that sends a real request and shows its level, location and receipt | Working |
 | AI providers with a location (on premises, in Nigeria, outside Nigeria) and the highest data level each may receive | Working |
 | Rules enforced when saving: outside Nigeria at most Level 2, and Level 2 only with a NITDA authorisation reference | Working |
 | Routing by data level, with fallback that never goes to a provider not allowed to receive the data (fails closed) | Working |

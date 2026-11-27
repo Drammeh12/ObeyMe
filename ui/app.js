@@ -149,7 +149,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null)));
@@ -219,7 +219,7 @@
       field("Requests per day", input("dailyLimit", { type: "number", min: 1, value: 1000 })),
       h("button", { class: "btn", type: "submit" }, "Register")), async (b) => {
       const r = await api("/api/agents", { method: "POST", body: { ...b, level: Number(b.level), dailyLimit: Number(b.dailyLimit) } });
-      dr.box.replaceChildren(h("h2", { text: `${r.agent.name} is registered` }), h("p", { class: "muted mt", text: "Give this key to the app or agent. It is shown only once." }), copyBox("Agent key", r.key, "Use it as the API key, with the address of this ObeyMe."),
+      dr.box.replaceChildren(h("h2", { text: `${r.agent.name} is registered` }), h("p", { class: "muted mt", text: "Give this key to the app or agent. It is shown only once." }), copyBox("Agent key", r.key, "Use it as the API key."), h("div", { class: "mt" }, copyBox("API address", `${location.origin}/v1`, "Use it instead of the AI provider's address. The API page has ready code.")),
         h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: () => { dr.close(); openAgent(r.agent.id); } }, "Set what it may do"), h("button", { class: "btn ghost", type: "button", onclick: () => { dr.close(); render(); } }, "Done")));
     });
     const dr = drawer(h("h2", { text: "Register an agent" }), h("div", { class: "mt" }, f));
@@ -383,6 +383,100 @@
       "Readiness Check", "A review of how ready your organisation's AI is for NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, with what to fix first.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
   }
 
+  // ---------- the unified API ----------
+  function codeBlock(text) {
+    const pre = h("pre", { class: "json code", text });
+    const b = h("button", { class: "btn small ghost copy", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(pre.textContent); b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 1500); } catch { b.textContent = "Select and copy"; } } }, "Copy");
+    return h("div", { class: "codewrap" }, b, pre);
+  }
+  function tabs(list) {
+    const body = h("div", {});
+    const bar = h("div", { class: "tabs", role: "tablist" });
+    list.forEach(([name, make], i) => {
+      const t = h("button", { type: "button", role: "tab", "aria-selected": i === 0 ? "true" : "false", onclick: () => { bar.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", "false")); t.setAttribute("aria-selected", "true"); body.replaceChildren(make()); } }, name);
+      bar.append(t);
+    });
+    body.append(list[0][1]());
+    return h("div", {}, bar, body);
+  }
+  async function apiView() {
+    const base = `${location.origin}/v1`;
+    const d = await api("/api/providers");
+    const byId = Object.fromEntries(d.providers.map((p) => [p.id, p]));
+    const aliases = [...new Set(d.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))];
+    const model = aliases[0] || "assistant";
+    const LOC = { on_premises: "your premises", nigeria: "Nigeria", outside: "outside Nigeria" };
+
+    const py = `import os\nfrom openai import OpenAI\n\nclient = OpenAI(\n    base_url="${base}",\n    api_key=os.environ["OBEYME_AGENT_KEY"],  # the agent's key from the Agents page\n)\n\nanswer = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Summarise this policy in three points"}],\n)\nprint(answer.choices[0].message.content)\nprint(answer.model_extra["obeyme"])  # receipt, data level, where it was processed`;
+    const js = `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${base}",\n  apiKey: process.env.OBEYME_AGENT_KEY, // the agent's key from the Agents page\n});\n\nconst answer = await client.chat.completions.create({\n  model: "${model}",\n  messages: [{ role: "user", content: "Summarise this policy in three points" }],\n});\nconsole.log(answer.choices[0].message.content);\nconsole.log(answer.obeyme); // receipt, data level, where it was processed`;
+    const curl = `curl ${base}/chat/completions \\\n  -H "Authorization: Bearer $OBEYME_AGENT_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${model}", "messages": [{"role": "user", "content": "Hello"}]}'`;
+    const act = `curl ${base}/actions \\\n  -H "Authorization: Bearer $OBEYME_AGENT_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"tool": "payments.transfer", "amount": 2500000, "input": {"to": "0123456789"}}'\n\n# 200 done, 202 waiting for a person to approve, 403 refused`;
+
+    // Try it: the key is used for this one request and never saved.
+    const keyIn = input("key", { type: "password", placeholder: "om_agent_...", autocomplete: "off", required: true });
+    const modelIn = aliases.length ? select("model", aliases.map((a) => [a, a]), model) : input("model", { value: model, required: true });
+    const msgIn = h("textarea", { class: "i plain", name: "message", rows: 3, required: true }, "Say hello and tell me where you are running.");
+    const out = h("div", { class: "mt", "aria-live": "polite" });
+    const send = async (path, body) => {
+      const r = await fetch(path, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${keyIn.value.trim()}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, credentials: "omit" });
+      let j = null; try { j = await r.json(); } catch { /* none */ }
+      return { r, j };
+    };
+    const tryForm = submitter(h("form", { class: "f" },
+      field("Agent key", keyIn, "Paste the key of an agent you registered. It is used for this test only and never saved."),
+      h("div", { class: "two" }, field("Model", modelIn), h("div", {})),
+      field("Message", msgIn),
+      h("div", { class: "btns" }, h("button", { class: "btn", type: "submit" }, "Send"),
+        h("button", { class: "btn ghost", type: "button", onclick: async () => {
+          if (!keyIn.value.trim()) return toast("Paste an agent key first.", true);
+          const { r, j } = await send("/v1/models");
+          out.replaceChildren(r.ok ? h("div", { class: "card" }, h("h3", { text: `${j.agent.name} (Level ${j.agent.level}) may use` }), j.data.length ? h("ul", {}, j.data.map((m) => h("li", {}, h("b", { text: m.id }), `: ${m.obeyme.routes.map((x) => `${x.provider}, ${x.location}, up to Level ${x.maxLevel}`).join("; ")}`))) : h("p", { class: "muted", text: "No models yet." })) : h("div", { class: "err", text: j?.error?.message || `Refused (${r.status}).` }));
+        } }, "Which models can this key use?"))), async (b) => {
+      out.replaceChildren(h("p", { class: "muted", text: "Sending through ObeyMe..." }));
+      const { r, j } = await send("/v1/chat/completions", { model: b.model, messages: [{ role: "user", content: b.message }] });
+      if (!r.ok) {
+        out.replaceChildren(h("div", { class: "card" }, h("div", { class: "btns" }, decisionPill("DENY"), h("b", { text: j?.error?.code || `Error ${r.status}` })), h("p", { class: "mt", text: j?.error?.message || "The request was refused." }), r.headers.get("x-obeyme-receipt") ? h("button", { class: "btn ghost small", type: "button", onclick: () => openReceipt(r.headers.get("x-obeyme-receipt")) }, "Open its receipt") : null));
+        return;
+      }
+      const o = j.obeyme || {};
+      out.replaceChildren(h("div", { class: "card" },
+        h("div", { class: "btns" }, decisionPill(o.redacted ? "RESTRICT" : "ALLOW"), o.level ? lvl(o.level) : null, h("span", { class: "small muted", text: `${o.provider || ""}${o.location ? `, ${o.location}` : ""}` })),
+        h("p", { class: "mt answer", text: j.choices?.[0]?.message?.content ?? "" }),
+        o.receipt ? h("button", { class: "btn ghost small", type: "button", onclick: () => openReceipt(o.receipt) }, "Open its signed receipt") : null));
+    });
+
+    const ENDPOINTS = [
+      ["POST", "/chat/completions", "Ask a model. OpenAI format, streaming works. Routed by data level, with a signed receipt."],
+      ["POST", "/embeddings", "Turn text into vectors for search, with the same rules."],
+      ["GET", "/models", "The models this agent may use, and where each runs."],
+      ["POST", "/actions", "Ask to do something (send, update, pay). Done, held for a person, or refused."],
+      ["GET", "/actions/:id", "The outcome of an action that was waiting for approval."],
+      ["POST", "/delegations", "Give another agent narrower authority for a short time."],
+      ["GET", "/receipts/:id", "A receipt about this agent's own requests."],
+    ];
+
+    shell(h("div", {},
+      h("div", { class: "card hero-api" },
+        h("h2", { text: "One address for every AI model you allow" }),
+        h("p", { class: "sub", text: "Apps and agents talk to ObeyMe exactly as they would talk to OpenAI. Change two things, the address and the key, and every request is checked against your data levels, sent only where it may go, and recorded." }),
+        copyBox("Your API address", base, "Each agent uses its own key from the Agents page."),
+        h("div", { class: "facts mt" },
+          h("div", {}, h("b", { text: String(aliases.length) }), h("span", { text: aliases.length === 1 ? "model name to call" : "model names to call" })),
+          h("div", {}, h("b", { text: String(d.providers.filter((p) => p.enabled).length) }), h("span", { text: "AI providers behind it" })),
+          h("div", {}, h("b", { text: "OpenAI" }), h("span", { text: "format, so most apps work unchanged" })))),
+      h("div", { class: "card" }, h("h2", { text: "Models you can call" }), h("p", { class: "sub", text: "Use these names as the model. ObeyMe picks the provider that may receive the request's data level." }),
+        aliases.length ? h("div", { class: "rows" }, aliases.map((al) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t mono", text: al }),
+          h("div", { class: "m", text: d.models.filter((m) => m.alias === al && byId[m.providerId]?.enabled).map((m) => `${byId[m.providerId].name} in ${LOC[byId[m.providerId].location]}, up to Level ${byId[m.providerId].maxLevel}`).join(", then ") })))))
+          : h("div", { class: "empty" }, h("b", { text: "No models yet." }), CAN.manage ? h("a", { href: "#providers", text: "Add an AI provider and a model" }) : "Ask an admin to add an AI provider.")),
+      h("div", { class: "card" }, h("h2", { text: "Connect an app" }), h("p", { class: "sub", text: "Ready to copy, already filled in with your address and first model." }),
+        tabs([["Python", () => codeBlock(py)], ["JavaScript", () => codeBlock(js)], ["curl", () => codeBlock(curl)], ["An agent asking to act", () => codeBlock(act)]])),
+      h("div", { class: "card" }, h("h2", { text: "Try it" }), h("p", { class: "sub", text: "Send a real request through ObeyMe and see the answer, the data level, where it was processed and its receipt." }), tryForm, out),
+      h("div", { class: "card" }, h("h2", { text: "Everything the API does" }),
+        h("div", { class: "scroll" }, h("table", { class: "t" }, h("tbody", {}, ENDPOINTS.map(([m, path, what]) => h("tr", {}, h("td", {}, h("span", { class: `verb ${m.toLowerCase()}`, text: m })), h("td", { class: "mono", text: `/v1${path}` }), h("td", { text: what })))))),
+        h("p", { class: "small muted mt" }, "Full reference, error codes and how tools check that a call came from ObeyMe: ", h("a", { href: "/docs", target: "_blank", rel: "noopener", text: "API documentation" }), "."))),
+    "API", "Your organisation's own unified AI API: one address, every allowed model, every request checked and recorded.");
+  }
+
   // ---------- settings ----------
   async function settingsView() {
     const s = await api("/api/settings");
@@ -464,7 +558,7 @@
   }
 
   // ---------- routing ----------
-  const VIEWS = { overview, agents: agentsView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
+  const VIEWS = { overview, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; }
