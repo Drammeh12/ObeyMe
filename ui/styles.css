@@ -207,3 +207,44 @@ pre.code { max-height: none; white-space: pre; padding-top: 44px; }
 .verb { display: inline-block; font: 700 11.5px var(--mono); padding: 2px 7px; border-radius: 5px; }
 .verb.get { background: var(--blue-t); color: var(--blue); } .verb.post { background: var(--green-t); color: var(--green); }
 textarea.i.plain { font-family: var(--font); font-size: 15px; }
+
+/* public pages: about, terms, privacy, trust */
+.site-top { background: var(--night); color: #fff; }
+.site-top .in { max-width: 860px; margin: 0 auto; padding: 14px 16px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.site-top .brand { padding: 0; color: #fff; text-decoration: none; }
+.site-top .brand small { color: #8ea2c8; }
+.site-top nav { display: flex; gap: 4px 14px; flex-wrap: wrap; margin-left: auto; font-size: 14px; }
+.site-top nav a { color: var(--night-text); text-decoration: none; }
+.site-top nav a:hover, .site-top nav a[aria-current] { color: #fff; }
+.page-hero { background: radial-gradient(120% 120% at 80% 0%, #17336b 0%, var(--night) 65%); color: var(--night-text); }
+.page-hero .in { max-width: 860px; margin: 0 auto; padding: 34px 16px 40px; }
+.page-hero h1 { color: #fff; font-size: 34px; letter-spacing: -.02em; max-width: 22ch; }
+.page-hero p { max-width: 62ch; margin-top: 12px; font-size: 16.5px; }
+.page-hero .btns { margin-top: 18px; }
+.page-hero .btn.ghost { background: transparent; color: #fff; border-color: #4a6396; }
+main.page { max-width: 860px; margin: 0 auto; padding: 26px 16px 60px; }
+main.page h2 { margin: 30px 0 8px; font-size: 21px; }
+main.page h3 { margin: 18px 0 6px; }
+main.page p, main.page li { line-height: 1.7; max-width: 70ch; }
+main.page ul, main.page ol { padding-left: 20px; }
+main.page .upd { color: var(--muted); font-size: 13.5px; }
+.rulebadge { display: flex; gap: 14px; align-items: center; background: var(--white); border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: 14px; padding: 16px; margin-top: 18px; }
+.rulebadge svg { flex: none; width: 46px; height: 52px; }
+.rulebadge b { display: block; font-size: 16px; }
+.rulebadge span { color: var(--muted); font-size: 14px; }
+.rules { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 12px; }
+.rules .card { margin: 0; }
+.rules .card b { display: block; margin-bottom: 4px; }
+.rules .card p { font-size: 14.5px; margin: 0; color: var(--ink2); }
+@media (max-width: 620px) { .rules { grid-template-columns: 1fr; } .page-hero h1 { font-size: 28px; } }
+.family { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+.family div { background: var(--white); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; }
+.family b { display: block; font-size: 15px; }
+.site-foot { border-top: 1px solid var(--line); }
+.site-foot .in { max-width: 860px; margin: 0 auto; padding: 18px 16px 34px; display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: 13.5px; }
+.site-foot a { color: var(--muted); }
+.toc { background: var(--white); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-top: 16px; font-size: 14.5px; }
+.toc ol { margin: 6px 0 0; columns: 2; column-gap: 26px; }
+@media (max-width: 620px) { .toc ol { columns: 1; } }
+.tourlink { text-align: center; margin: -8px 0 16px; }
+.auth .tourlink .btn.ghost { background: transparent; color: #fff; border-color: #4a6396; }

@@ -78,7 +78,7 @@
     return h("footer", { class: "sov" },
       h("p", {}, h("b", { text: "Built around NITDA's data levels. " }), "ObeyMe uses the four data levels of NITDA's National Digital Cloud Policy (2026). Level 3 and 4 data goes only to AI models in Nigeria or on your own premises; data goes abroad only at Level 1, or at Level 2 with NITDA's authorisation. BVNs, NINs, bank account and card numbers are treated as Level 3, in line with the CBN's rule that payment data stays in Nigeria. Personal details can be hidden before anything is sent, and prompts are kept only as keyed fingerprints unless you choose otherwise, supporting your duties under the Nigeria Data Protection Act 2023."),
       h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield." : "Security events can be watched by Lucent Shield once it is connected.", " Every decision is recorded in a signed Sovereignty Receipt."),
-      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" })));
+      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
   }
   function notices() {
     const f = STATE && STATE.installation;
@@ -90,7 +90,7 @@
   }
 
   // ---------- signing in ----------
-  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), footer()))); }
+  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), footer()))); }
   function submitter(f, fn) {
     const err = h("div", { class: "err", role: "alert" }); f.append(err);
     f.addEventListener("submit", async (e) => { e.preventDefault(); err.textContent = ""; const b = f.querySelector("button[type=submit]"); b.disabled = true; try { await fn(formData(f)); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } });

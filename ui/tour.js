@@ -1,0 +1,193 @@
+/*
+ * ObeyMe's guided video: a presenter explains, the phone beside them shows
+ * each step being done. Drawn in HTML and SVG, narrated by the browser's own
+ * voice, captions always on. Open with ObeyMeTour.open(), or any element with
+ * data-tour on the page.
+ */
+(function () {
+  "use strict";
+
+  function scenes() {
+    const el = window.Guide.el;
+    const bar = (title, right) => el("div", { class: "ls-bar" }, el("img", { src: "/icon.svg", alt: "" }), el("span", { text: title || "ObeyMe" }), right ? el("span", { class: "r", text: right }) : null);
+    const body = (...kids) => el("div", { class: "ls-body" }, ...kids);
+    const btn = (text, cls = "") => el("div", { class: `ls-btn ${cls}`, text });
+    const field = (label) => { const v = el("div", { class: "ls-input" }); return { box: el("label", { class: "ls-field" }, el("span", { text: label }), v), v }; };
+    const hidden = (n) => { n.classList.add("g-hide"); return n; };
+    const row = (dot, title, meta, tag, tagCls) => el("div", { class: "ls-row" }, el("span", { class: `ls-dot ${dot}` }), el("div", {}, el("div", { text: title }), meta ? el("div", { class: "m", text: meta }) : null), tag ? el("span", { class: `ls-tag e ${tagCls || ""}`, text: tag }) : null);
+    const log = () => el("div", { class: "ls-log" });
+    const line = (cls, text) => el("div", {}, el("span", { class: cls, text: { ok: "✓ ", bad: "✕ ", warn: "! ", run: "› " }[cls] || "· " }), text);
+
+    return [
+      {
+        title: "Welcome",
+        pose: "wave",
+        say: "Hi, welcome to ObeyMe, by Bash Lucent. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside Nigeria's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
+        async build(screen, api) {
+          const hero = el("div", { class: "ls-hero" },
+            el("img", { src: "/icon.svg", alt: "" }),
+            el("h3", { text: "ObeyMe" }),
+            el("p", { text: "Sovereign AI control for Nigerian organisations" }),
+            hidden(el("div", { class: "ls-toast", text: "Your data. Your AI. Your control." })));
+          screen.append(hero);
+          await api.wait(1500);
+          await api.reveal(hero.lastChild);
+        },
+      },
+      {
+        title: "Nigeria's data levels",
+        pose: "think",
+        say: "NITDA's National Digital Cloud Policy sorts data into four levels. Level one is open. Level two may go abroad only with NITDA's authorisation. Level three must stay in Nigeria, and Level four is the most sensitive. ObeyMe knows these levels, and treats BVNs, NINs, account and card numbers as Level three.",
+        async build(screen, api) {
+          const levels = [
+            ["g", "Level 1: open", "May be processed anywhere"],
+            ["c", "Level 2: sensitive", "Abroad only with NITDA's authorisation"],
+            ["a", "Level 3: highly sensitive", "Stored in Nigeria. BVN, NIN, accounts"],
+            ["r", "Level 4: classified", "Hosted and processed in Nigeria"],
+          ].map(([d, t, m]) => hidden(row(d, t, m)));
+          screen.append(bar("Data levels"), body(el("div", { class: "ls-h", text: "Where data may go" }), ...levels));
+          for (const n of levels) { await api.wait(600); await api.reveal(n); }
+        },
+      },
+      {
+        title: "Register an agent",
+        pose: "point",
+        say: "Every AI agent gets a name, a responsible person, a data level and its own key. Here the bank registers its Loan Assistant, with Amaka from Credit responsible for it, at Level three. The key is shown once, and stored only as a fingerprint.",
+        async build(screen, api) {
+          const name = field("Name"), owner = field("Responsible person"), level = field("Data level");
+          const go = btn("Register");
+          screen.append(bar("Agents"), body(el("div", { class: "ls-h", text: "Register an agent" }), name.box, owner.box, level.box, go));
+          await api.wait(600);
+          await api.type(name.v, "Loan Assistant", 55);
+          await api.type(owner.v, "Amaka Obi, Credit", 45);
+          await api.type(level.v, "Level 3: highly sensitive", 30);
+          await api.tap(go);
+          const key = hidden(el("div", { class: "ls-modal" }, el("b", { text: "Loan Assistant is registered" }), el("span", { text: "Agent key, shown only once:" }), el("div", { class: "ls-mono", text: "om_agent_7fQk2…" })));
+          screen.querySelector(".ls-body").append(key);
+          await api.reveal(key);
+        },
+      },
+      {
+        title: "One unified API",
+        pose: "point",
+        say: "Apps talk to ObeyMe exactly as they talk to OpenAI. The developer changes two things: the address, to your ObeyMe, and the key, to the agent's key. Every model you allow sits behind that one address, and the API page has the code ready to copy.",
+        async build(screen, api) {
+          const code = el("div", { class: "ls-log" });
+          screen.append(bar("API"), body(el("div", { class: "ls-h", text: "Your API address" }), el("div", { class: "ls-mono", text: "https://ai.kolabank.ng/v1" }), el("div", { class: "ls-p", text: "Python" }), code));
+          await api.wait(700);
+          for (const t of ["client = OpenAI(", '  base_url="https://ai.kolabank.ng/v1",', '  api_key=OBEYME_AGENT_KEY)', "", 'client.chat.completions.create(', '  model="assistant", ...)']) {
+            code.append(el("div", { text: t || " " }));
+            await api.wait(380);
+          }
+        },
+      },
+      {
+        title: "Data stays where it must",
+        pose: "point",
+        say: "Now a staff member asks the assistant about a customer, and the message contains a BVN. ObeyMe sees it, raises the request to Level three, and refuses to send it to the foreign model. It goes to the model running in Nigeria instead. Nothing left the country.",
+        async build(screen, api) {
+          const l = log();
+          screen.append(bar("Live requests"), body(el("div", { class: "ls-h", text: "Loan Assistant" }), el("div", { class: "ls-mono", text: "Check BVN 22145678901 for…" }), l));
+          await api.wait(700);
+          for (const [c, t] of [["run", "BVN found: Level 3"], ["bad", "Foreign model: may not receive Level 3"], ["ok", "Local model, Lagos: allowed"], ["ok", "Answered in Nigeria"], ["ok", "Receipt rcp_91c… signed"]]) {
+            l.append(line(c, t));
+            await api.wait(650);
+          }
+        },
+      },
+      {
+        title: "Maker-checker for agents",
+        pose: "think",
+        say: "Agents can also act, like moving money. Banks already work with maker-checker, so ObeyMe does too. The Loan Assistant asks to pay two and a half million naira. That is above what it may do alone, so it waits for a person. Amaka is responsible for the agent, so she cannot approve it. Another approver does.",
+        async build(screen, api) {
+          const approve = btn("Approve");
+          const wait = row("a", "Pay ₦2,500,000 to supplier", "Loan Assistant · needs 1 approval", "Waiting", "a");
+          screen.append(bar("Approvals", "1 waiting"), body(el("div", { class: "ls-h", text: "Waiting for a person" }), wait, el("div", { class: "ls-p", text: "Amaka is responsible for this agent, so she cannot approve it." }), approve));
+          await api.wait(1200);
+          await api.tap(approve);
+          const tag = wait.querySelector(".ls-tag");
+          tag.textContent = "Done"; tag.className = "ls-tag e g";
+          wait.querySelector(".ls-dot").className = "ls-dot g";
+          const ok = hidden(el("div", { class: "ls-toast", text: "Approved by Bisi. Payment tool ran. Receipt signed." }));
+          screen.querySelector(".ls-body").append(ok);
+          await api.reveal(ok);
+        },
+      },
+      {
+        title: "Revoke, or stop everything",
+        pose: "point",
+        say: "If an agent misbehaves, one tap revokes it. Its key stops working at once, the authority it passed on ends, and its waiting actions are cancelled. In an emergency, Stop all AI refuses every request and every action in the organisation until you allow it again.",
+        async build(screen, api) {
+          const revoke = btn("Revoke", "red");
+          const stop = btn("Stop all AI", "red");
+          const agent = row("g", "Loan Assistant", "Level 3 · key …2fQk", "Active", "g");
+          screen.append(bar("Agents"), body(agent, revoke, el("div", { class: "ls-p", text: "Emergency" }), stop));
+          await api.wait(900);
+          await api.tap(revoke);
+          agent.querySelector(".ls-tag").textContent = "Revoked"; agent.querySelector(".ls-tag").className = "ls-tag e r"; agent.querySelector(".ls-dot").className = "ls-dot r";
+          await api.wait(700);
+          await api.tap(stop);
+          const t = hidden(el("div", { class: "ls-toast r", text: "All AI activity is stopped." }));
+          screen.querySelector(".ls-body").append(t);
+          await api.reveal(t);
+        },
+      },
+      {
+        title: "Signed receipts",
+        pose: "cheer",
+        say: "Every decision gets a Sovereignty Receipt: which data level, where it was processed, which rule allowed it, and who authorised it. Receipts cannot be edited, and each one is signed. An auditor can check them on their own computer. That is evidence you can show a regulator.",
+        async build(screen, api) {
+          const l = log();
+          screen.append(bar("Receipts"), body(row("g", "Allowed · Level 3", "Local model, Lagos"), row("r", "Refused · Level 3", "Foreign model"), row("a", "Approved · ₦2.5m", "Bisi"), l));
+          await api.wait(900);
+          for (const [c, t] of [["run", "verify-receipts obeyme-receipts.json"], ["ok", "1,284 receipts checked"], ["ok", "Unchanged, in order, signed"]]) {
+            l.append(line(c, t));
+            await api.wait(650);
+          }
+        },
+      },
+      {
+        title: "Built for Nigeria",
+        pose: "wave",
+        say: "ObeyMe runs on your own servers or in a Nigerian data centre, with no outside services unless you add them. It is built around NITDA's data levels, the CBN's rule that payment data stays in Nigeria, and the Nigeria Data Protection Act, and it changes when they change. Lucent Shield watches its security, and it is made by Bash Lucent. Thank you for watching.",
+        async build(screen, api) {
+          const hero = el("div", { class: "ls-hero" },
+            el("img", { src: "/icon.svg", alt: "" }),
+            el("h3", { text: "ObeyMe" }),
+            el("p", { text: "A Bash Lucent product" }),
+            hidden(el("div", { class: "ls-toast", text: "Built around NITDA, CBN and NDPA rules" })));
+          screen.append(hero);
+          await api.wait(1200);
+          await api.reveal(hero.lastChild);
+        },
+      },
+    ];
+  }
+
+  function open(opts) {
+    if (!window.Guide) return null;
+    return window.Guide.open({
+      title: "How ObeyMe works",
+      scenes: scenes(),
+      logo: "/icon.svg",
+      logoBare: true,
+      chestText: "ObeyMe",
+      chestSub: "Sovereign AI control",
+      hoodie: "#163f8c",
+      hoodieDark: "#0a1730",
+      lang: "en-GB",
+      looks: {
+        female: { hairStyle: "puffs", band: "#6aa6ff", skin: "#8a5233", skinDark: "#6f3f24" },
+        male: { glasses: true, skin: "#7a4a2a", skinDark: "#5f3720" },
+      },
+      onClose: opts && opts.onClose,
+    });
+  }
+
+  window.ObeyMeTour = { open };
+  // Any button or link marked data-tour opens the video.
+  document.addEventListener("click", (e) => {
+    const t = e.target instanceof Element ? e.target.closest("[data-tour]") : null;
+    if (t) { e.preventDefault(); open(); }
+  });
+})();

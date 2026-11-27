@@ -29,7 +29,7 @@ const UI = resolve(fileURLToPath(new URL("../ui/", import.meta.url)));
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
 
 function staticFile(res: ServerResponse, path: string): void {
-  const name = path === "/" ? "index.html" : path === "/docs" ? "docs.html" : path === "/trust" ? "trust.html" : path.slice(1);
+  const name = path === "/" ? "index.html" : path === "/docs" ? "docs.html" : path === "/trust" ? "trust.html" : path === "/about" ? "about.html" : path === "/terms" ? "terms.html" : path === "/privacy" ? "privacy.html" : path.slice(1);
   const file = resolve(UI, name);
   if (!file.startsWith(UI + sep) || !existsSync(file) || name.split("/").some((p) => p.startsWith("."))) return json(res, 404, { error: "Not found." });
   res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP, "Cache-Control": extname(file) === ".html" ? "no-cache" : "public, max-age=300", ...SECURITY_HEADERS });
