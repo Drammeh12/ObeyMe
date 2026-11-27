@@ -21,13 +21,15 @@ import { setupCode } from "./auth.ts";
 import { receiptPublicPem, receiptKeyId } from "./crypto.ts";
 import { expireOld } from "./actions.ts";
 import * as shield from "./shield.ts";
+import * as backup from "./backup.ts";
 
-export const VERSION = "0.1.0";
+import { VERSION } from "./version.ts";
+export { VERSION };
 const UI = resolve(fileURLToPath(new URL("../ui/", import.meta.url)));
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
 
 function staticFile(res: ServerResponse, path: string): void {
-  const name = path === "/" ? "index.html" : path === "/docs" ? "docs.html" : path.slice(1);
+  const name = path === "/" ? "index.html" : path === "/docs" ? "docs.html" : path === "/trust" ? "trust.html" : path.slice(1);
   const file = resolve(UI, name);
   if (!file.startsWith(UI + sep) || !existsSync(file) || name.split("/").some((p) => p.startsWith("."))) return json(res, 404, { error: "Not found." });
   res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CSP, "Cache-Control": extname(file) === ".html" ? "no-cache" : "public, max-age=300", ...SECURITY_HEADERS });
@@ -52,6 +54,9 @@ export function start(port = Number(process.env.PORT) || 4700) {
   server.headersTimeout = 65_000;
   server.requestTimeout = 120_000;
   const timer = setInterval(() => { try { expireOld(); } catch (e) { console.error(e); } }, 60_000);
+  const backups = setInterval(() => { try { backup.due(); } catch (e) { console.error("backup:", e); } }, 3600_000);
+  backups.unref();
+  setTimeout(() => { try { backup.due(); } catch (e) { console.error("backup:", e); } }, 5_000).unref();
   timer.unref();
   server.listen(port, (process.env.OBEYME_HOST ?? "").trim() || undefined, () => {
     console.log(`ObeyMe v${VERSION} on http://localhost:${port}`);

@@ -52,6 +52,22 @@ export function open(sealed: string, purpose: string): string {
   return Buffer.concat([d.update(Buffer.from(body, "base64url")), d.final()]).toString("utf8");
 }
 
+/** Seals bytes (a backup): "OBK1", 12-byte IV, 16-byte tag, then the ciphertext, bound to a purpose. */
+export function sealBytes(plain: Buffer, purpose: string): Buffer {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", masterKey(), iv);
+  c.setAAD(Buffer.from(purpose));
+  const body = Buffer.concat([c.update(plain), c.final()]);
+  return Buffer.concat([Buffer.from("OBK1"), iv, c.getAuthTag(), body]);
+}
+export function openBytes(sealed: Buffer, purpose: string): Buffer {
+  if (sealed.subarray(0, 4).toString() !== "OBK1") throw new Error("Not an ObeyMe backup.");
+  const d = createDecipheriv("aes-256-gcm", masterKey(), sealed.subarray(4, 16));
+  d.setAAD(Buffer.from(purpose));
+  d.setAuthTag(sealed.subarray(16, 32));
+  return Buffer.concat([d.update(sealed.subarray(32)), d.final()]);
+}
+
 export const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 /**
  * A keyed fingerprint of a prompt or answer (HMAC-SHA256 with a key derived

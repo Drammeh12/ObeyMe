@@ -120,6 +120,15 @@ export function login(email: string, password: string, code: string, ip: string)
   return { token: startSession(r.id, ip, true), user: toUser(r), twoStep: true };
 }
 
+/** Changes the password after checking the current one; other sessions end. */
+export function changePassword(u: User, current: string, next: string, keepTokenHash: string): void {
+  const r = db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(u.id) as any;
+  if (!checkPassword(current, r?.pass_hash ?? null)) throw new HttpError(400, "Your current password is not right.", "bad_password");
+  if (current === next) throw new HttpError(400, "Choose a new password, different from the current one.", "same_password");
+  db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(hashPassword(checkNewPassword(next)), u.id);
+  db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").run(u.id, keepTokenHash);
+}
+
 // ---- two-step login ----
 export function startTwoStep(u: User): { secret: string; uri: string } {
   const secret = newTotpSecret();

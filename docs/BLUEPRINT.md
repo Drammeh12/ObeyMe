@@ -33,7 +33,7 @@ Every piece of ObeyMe exists somewhere: AI gateways (LiteLLM, Portkey, Kong), ag
 2. **Nigeria's rules built in.** The four NITDA levels; providers outside Nigeria capped at Level 2 with a NITDA reference; BVN, NIN, NUBAN, Nigerian phone and card numbers detected and kept in Nigeria or hidden.
 3. **Maker-checker for AI agents.** Banks already work this way: an agent may move up to an amount alone, one person approves above that, two people above a higher amount, and the person responsible for the agent cannot approve it.
 4. **One box, fully in Nigeria.** Gateway, agent control, receipts and dashboard in one installation, with no outside packages and no outside calls unless the customer adds them.
-5. **A free Sovereign AI Readiness Check** (next): a plain report of how an organisation uses AI today and what the cloud policy would flag. It opens doors.
+5. **A free Sovereign AI Readiness Check** (built): a plain report of how ready an organisation is, with fixes tied to NITDA, the CBN and the NDPA, and the AI services staff use around ObeyMe. It opens doors.
 6. **Local and part of a family.** Priced in naira, supported from Nigeria, reporting to Lucent Shield, deployable on Bash Cloud.
 
 ## 5. Why partners and buyers want it
@@ -51,13 +51,13 @@ Every piece of ObeyMe exists somewhere: AI gateways (LiteLLM, Portkey, Kong), ag
 - Never invent numbers on a dashboard; empty states explain what to do.
 - Start as a modular single service; split only when a real need appears.
 
-## 7. Version 0.1 (built)
+## 7. Built so far (versions 0.1 and 0.2)
 
-The unified API, providers with locations and levels, routing by level with fail-closed fallback, Nigerian identifier detection with refuse or hide, agents with responsible people and keys, tools called by ObeyMe with signed requests, per-agent permissions with naira limits, maker-checker approvals, delegation that can only narrow, pause, revoke, kill switch, signed receipts with an offline verifier, keyed fingerprints or sealed hidden copies of prompts, a dashboard with roles and compulsory two-step login, reporting to Lucent Shield, and deployment on Bash Cloud. See the README for the full list and the limits.
+The unified API, providers with locations and levels, routing by level with fail-closed fallback, Nigerian identifier detection with refuse or hide, agents with responsible people and keys, tools called by ObeyMe with signed requests, per-agent permissions with naira limits, maker-checker approvals, delegation that can only narrow, pause, revoke, kill switch, signed receipts with an offline verifier, keyed fingerprints or sealed hidden copies of prompts, a dashboard with roles and compulsory two-step login, reporting to Lucent Shield, and deployment on Bash Cloud. Version 0.2 added streaming and embeddings, ObeyMe applying the data levels to its own location (with a marked demonstration mode), the sovereignty statement on every screen and a public data page, the Readiness Check, encrypted backups with a restore tool, and password change. See the README for the full list and the limits.
 
 ## 8. Roadmap
 
-1. **Pilot-ready (next):** streaming answers; embeddings; the Readiness Check; password change and single sign-on (OIDC) for staff; scheduled encrypted backups; signed offline update packages; a hosted demo on Bash Cloud with stand-in data.
+1. **Pilot-ready (next):** single sign-on (OIDC) for staff; signed offline update packages; a hosted demonstration on Bash Cloud with made-up data; a real model on a GPU server in Nigeria for the demo.
 2. **First customer:** a pilot with one fintech, university or state agency, free if needed, to become the reference.
 3. **Stronger sovereignty:** hardware key storage (HSM) and government-controlled keys for Level 4; local model packaging (vLLM or Ollama) for an organisation's own GPUs; African language models where their licences allow (for example N-ATLAS).
 4. **Agents everywhere:** an MCP gateway so agents built on any framework use tools through ObeyMe; agent-to-agent protocols.

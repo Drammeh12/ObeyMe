@@ -3,7 +3,8 @@
  * their own key: Authorization: Bearer om_agent_...
  *
  *   GET  /v1/models                 models this agent may use, and where each runs
- *   POST /v1/chat/completions       ask a model; routed by data level, never to a place it may not go
+ *   POST /v1/chat/completions       ask a model (streaming too); routed by data level, never to a place it may not go
+ *   POST /v1/embeddings             turn text into vectors, with the same rules
  *   POST /v1/actions                ask to use a tool; allowed, held for approval, or refused
  *   GET  /v1/actions/:id            the outcome of an action
  *   POST /v1/delegations            pass narrower authority to another agent, for a limited time
@@ -11,7 +12,7 @@
  *   GET  /v1/receipts/:id           a receipt about this agent
  *
  * Every answer carries X-ObeyMe-Receipt: the id of its Sovereignty Receipt.
- * Streaming is not supported yet; such requests are refused with a clear error.
+ * A streamed answer gets the id in its first header; the receipt is written when the answer ends.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, setting } from "./db.ts";
@@ -20,7 +21,8 @@ import { HttpError, json, readJson, clientIp, limiter, readCapped } from "./http
 import { agentByKey, models, providers, providerKey, providerHealth, LOCATION_TEXT, type Agent } from "./registry.ts";
 import { scan, levelOf, redact, summarise, LABEL } from "./detect.ts";
 import { plan, allowedModel } from "./policy.ts";
-import { issue, get as getReceipt } from "./receipts.ts";
+import { issue, reserveId, get as getReceipt } from "./receipts.ts";
+import * as install from "./location.ts";
 import { request as requestAction, action, createDelegation, revokeDelegation, killed } from "./actions.ts";
 import * as shield from "./shield.ts";
 
@@ -67,61 +69,143 @@ function redactMessages(messages: any[]): any[] {
   });
 }
 
-const PASS = ["temperature", "top_p", "max_tokens", "max_completion_tokens", "stop", "presence_penalty", "frequency_penalty", "response_format", "seed", "n", "tools", "tool_choice", "user"];
+const PASS = ["temperature", "top_p", "max_tokens", "max_completion_tokens", "stop", "presence_penalty", "frequency_penalty", "response_format", "seed", "n", "tools", "tool_choice", "user", "stream_options"];
+const EMBED_PASS = ["encoding_format", "dimensions", "user"];
+type Kind = "chat" | "embeddings";
+const ENDPOINT: Record<Kind, string> = { chat: "/v1/chat/completions", embeddings: "/v1/embeddings" };
 
-async function chat(req: IncomingMessage, res: ServerResponse, a: Agent): Promise<void> {
-  const body = await readJson(req, 2 * 1024 * 1024);
+function embedText(input: unknown): string | null {
+  if (typeof input === "string") return input;
+  if (Array.isArray(input) && input.every((x) => typeof x === "string")) return input.join("\n");
+  return null;
+}
+const redactInput = (input: unknown) => (typeof input === "string" ? redact(input) : (input as string[]).map((x) => redact(x)));
+
+/**
+ * One path for chat, streamed chat and embeddings: the same checks, routing,
+ * fallback and receipt for all of them.
+ */
+async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind: Kind): Promise<void> {
+  const body = await readJson(req, 4 * 1024 * 1024);
+  const where = ENDPOINT[kind];
   const alias = String(body.model ?? "").slice(0, 60);
   if (!alias) return fail(res, 400, "Say which model to use (GET /v1/models lists them).", "model_required");
-  if (body.stream) return fail(res, 400, "Streaming is not supported yet. Send the request without stream: true.", "stream_unsupported");
-  const messages = Array.isArray(body.messages) ? body.messages.slice(0, 500) : null;
-  if (!messages || !messages.length) return fail(res, 400, "messages must be a list of chat messages.", "messages_required");
+  const stream = kind === "chat" && body.stream === true;
+  let text: string;
+  if (kind === "chat") {
+    if (!Array.isArray(body.messages) || !body.messages.length) return fail(res, 400, "messages must be a list of chat messages.", "messages_required");
+    if (body.messages.length > 500) return fail(res, 400, "Too many messages in one request (500 at most).", "too_many_messages");
+    text = body.messages.map((m: any) => textOf(m?.content)).join("\n");
+  } else {
+    const t = embedText(body.input);
+    if (t === null) return fail(res, 400, "input must be a string or a list of strings.", "input_required");
+    if (Array.isArray(body.input) && body.input.length > 2048) return fail(res, 400, "Too many inputs in one request (2048 at most).", "too_many_inputs");
+    text = t;
+  }
   const agentRef = { id: a.id, name: a.name, owner: a.ownerName, department: a.department };
+  const authority = [a.ownerName, a.name];
+  const kindName = kind === "chat" ? "ai.request" : "ai.embeddings";
   if (!allowedModel(a, alias)) {
-    const r = issue({ kind: "ai.request", decision: "DENY", reason: `${a.name} may not use ${alias}.`, policy: "model-allowlist", agent: agentRef, authority: [a.ownerName, a.name], level: { declared: a.level } });
-    shield.denied(clientIp(req), "/v1/chat/completions");
+    const r = issue({ kind: kindName, decision: "DENY", reason: `${a.name} may not use ${alias}.`, policy: "model-allowlist", agent: agentRef, authority, level: { declared: a.level } });
+    shield.denied(clientIp(req), where);
     return fail(res, 403, `${a.name} is not allowed to use ${alias}.`, "model_not_allowed", {}, r.id);
   }
-  const text = messages.map((m: any) => textOf(m?.content)).join("\n");
   const hits = scan(text);
   const detected = levelOf(hits);
   const sensitive = summarise(hits);
-  const p = plan(a, alias, detected, models(), providers());
   const logging = setting<"none" | "hash" | "redacted">("logging", "hash");
   const promptHash = logging === "none" ? null : fingerprint(text);
+  const p = plan(a, alias, detected, models(), providers());
+
+  // The installation itself must be allowed to carry this level.
+  const here = install.refuses(p.level);
+  if (here) {
+    const r = issue({ kind: kindName, decision: "DENY", reason: here, policy: "installation-location", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash });
+    shield.denied(clientIp(req), where);
+    return fail(res, 403, here, "installation_not_allowed", { level: p.level }, r.id);
+  }
   if (!p.attempts.length) {
     const known = models().some((m) => m.alias === alias);
     const why = !known ? `There is no model called ${alias}.` : sensitive.length && a.sensitive === "block"
       ? `The request contains ${sensitive.map((s) => LABEL[s.type]).join(", ")}, which makes it Level ${p.level}, and no allowed provider for ${alias} may receive Level ${p.level} data. Nothing was sent.`
       : `No provider for ${alias} may receive Level ${p.level} data. Nothing was sent.`;
-    const r = issue({ kind: "ai.request", decision: "DENY", reason: why, policy: known ? "data-level-routing" : "model-registry", agent: agentRef, authority: [a.ownerName, a.name], level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { refused: p.refused } });
-    shield.denied(clientIp(req), "/v1/chat/completions");
+    const r = issue({ kind: kindName, decision: "DENY", reason: why, policy: known ? "data-level-routing" : "model-registry", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { refused: p.refused } });
+    shield.denied(clientIp(req), where);
     return fail(res, known ? 403 : 404, why, known ? "no_allowed_route" : "model_not_found", { level: p.level }, r.id);
   }
+
   const extra: Record<string, unknown> = {};
-  for (const k of PASS) if (body[k] !== undefined) extra[k] = body[k];
+  for (const k of kind === "chat" ? PASS : EMBED_PASS) if (body[k] !== undefined) extra[k] = body[k];
   const tried: { provider: string; error: string }[] = [];
+  const timeoutMs = Number(process.env.OBEYME_UPSTREAM_TIMEOUT_MS) || (stream ? 300_000 : 60_000);
   for (const at of p.attempts) {
-    const sendMessages = at.redact ? redactMessages(messages) : messages;
+    const route = { provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], model: at.model.upstream };
+    const upstreamBody = kind === "chat"
+      ? { ...extra, model: at.model.upstream, messages: at.redact ? redactMessages(body.messages) : body.messages, stream }
+      : { ...extra, model: at.model.upstream, input: at.redact ? redactInput(body.input) : body.input };
     const key = providerKey(at.provider.id);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let r: Response;
     try {
-      r = await fetch(`${at.provider.baseUrl}/chat/completions`, {
-        method: "POST", redirect: "manual", signal: AbortSignal.timeout(Number(process.env.OBEYME_UPSTREAM_TIMEOUT_MS) || 60_000),
+      r = await fetch(`${at.provider.baseUrl}${kind === "chat" ? "/chat/completions" : "/embeddings"}`, {
+        method: "POST", redirect: "manual", signal: ctrl.signal,
         headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
-        body: JSON.stringify({ ...extra, model: at.model.upstream, messages: sendMessages, stream: false }),
+        body: JSON.stringify(upstreamBody),
       });
     } catch (e) {
+      clearTimeout(timer);
       providerHealth(at.provider.id, false, (e as Error).message);
       tried.push({ provider: at.provider.name, error: "could not be reached" });
       continue;
     }
+    const base = { kind: kindName, policy: "data-level-routing", agent: agentRef, authority, level: { declared: a.level, detected, effective: at.level }, route, sensitive, redacted: at.redact, promptHash };
+    const allowReason = at.redact ? `Sent to ${at.provider.name} with ${sensitive.map((s) => LABEL[s.type]).join(", ")} hidden, because it may only receive Level ${at.provider.maxLevel} data.` : `Level ${at.level} request; ${at.provider.name} may receive up to Level ${at.provider.maxLevel}.`;
+
+    // A streamed answer: passed on as it arrives; the receipt is written when it ends.
+    if (stream && r.ok && String(r.headers.get("content-type") ?? "").includes("text/event-stream") && r.body) {
+      providerHealth(at.provider.id, true);
+      const rid = reserveId();
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff", "X-ObeyMe-Receipt": rid, "X-ObeyMe-Level": String(at.level), "X-ObeyMe-Location": encodeURIComponent(route.location), "X-ObeyMe-Redacted": String(at.redact) });
+      res.on("close", () => ctrl.abort());
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "", answer = "", size = 0, usage: any = null, cut = false;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.length;
+          if (size > 8 * 1024 * 1024) { cut = true; ctrl.abort(); break; }
+          res.write(value);
+          buf += dec.decode(value, { stream: true });
+          let i: number;
+          while ((i = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+            if (!line.startsWith("data:")) continue;
+            const d = line.slice(5).trim();
+            if (d === "[DONE]") continue;
+            try { const j = JSON.parse(d); for (const c of j.choices ?? []) answer += textOf(c?.delta?.content ?? ""); if (j.usage) usage = j.usage; } catch { /* not JSON */ }
+          }
+        }
+      } catch { cut = true; }
+      clearTimeout(timer);
+      const u = usage ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens } : null;
+      if (u?.total) db.prepare("UPDATE usage SET tokens = tokens + ? WHERE agent_id = ? AND day = ?").run(Number(u.total) || 0, a.id, today());
+      issue({ ...base, decision: at.redact ? "RESTRICT" : "ALLOW", reason: allowReason + (cut ? " The answer was cut off." : ""), responseHash: logging === "none" ? null : fingerprint(answer), usage: u, detail: { streamed: true, ...(tried.length ? { fallbackFrom: tried } : {}) } }, rid);
+      if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rid, seal(JSON.stringify({ prompt: redact(text).slice(0, 50_000), answer: redact(answer).slice(0, 50_000) }), `prompt:${rid}`));
+      if (!res.writableEnded) { res.write(`: obeyme receipt=${rid}\n\n`); res.end(); }
+      return;
+    }
+
     let raw: string;
-    try { raw = await readCapped(r, 8 * 1024 * 1024); } catch {
+    try { raw = await readCapped(r, 32 * 1024 * 1024); } catch {
+      clearTimeout(timer);
       providerHealth(at.provider.id, false, "answer too large");
       tried.push({ provider: at.provider.name, error: "answer too large" });
       continue;
     }
+    clearTimeout(timer);
     let data: any = null;
     try { data = JSON.parse(raw); } catch { /* not JSON */ }
     if (r.status >= 500 || r.status === 429 || !data) {
@@ -132,25 +216,26 @@ async function chat(req: IncomingMessage, res: ServerResponse, a: Agent): Promis
     if (!r.ok) {
       providerHealth(at.provider.id, true);
       const msg = String(data?.error?.message ?? `The provider refused the request (${r.status}).`).slice(0, 500);
-      const rc = issue({ kind: "ai.request", decision: "DENY", reason: `${at.provider.name} refused the request: ${msg}`, policy: "provider", agent: agentRef, authority: [a.ownerName, a.name], level: { declared: a.level, detected, effective: at.level }, route: { provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], model: at.model.upstream }, sensitive, redacted: at.redact, promptHash });
+      const rc = issue({ ...base, decision: "DENY", reason: `${at.provider.name} refused the request: ${msg}`, policy: "provider" });
       return fail(res, r.status, msg, "provider_refused", {}, rc.id);
     }
     providerHealth(at.provider.id, true);
-    const answer = (data.choices ?? []).map((c: any) => textOf(c?.message?.content)).join("\n");
+    const answer = kind === "chat" ? (data.choices ?? []).map((c: any) => textOf(c?.message?.content)).join("\n") : "";
     const usage = data.usage ? { prompt: data.usage.prompt_tokens, completion: data.usage.completion_tokens, total: data.usage.total_tokens } : null;
     if (usage?.total) db.prepare("UPDATE usage SET tokens = tokens + ? WHERE agent_id = ? AND day = ?").run(Number(usage.total) || 0, a.id, today());
-    const rc = issue({
-      kind: "ai.request", decision: at.redact ? "RESTRICT" : "ALLOW",
-      reason: at.redact ? `Sent to ${at.provider.name} with ${sensitive.map((s) => LABEL[s.type]).join(", ")} hidden, because it may only receive Level ${at.provider.maxLevel} data.` : `Level ${at.level} request; ${at.provider.name} may receive up to Level ${at.provider.maxLevel}.`,
-      policy: "data-level-routing", agent: agentRef, authority: [a.ownerName, a.name],
-      level: { declared: a.level, detected, effective: at.level }, route: { provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], model: at.model.upstream },
-      sensitive, redacted: at.redact, promptHash, responseHash: logging === "none" ? null : fingerprint(answer), usage, detail: tried.length ? { fallbackFrom: tried } : undefined,
-    });
+    const rc = issue({ ...base, decision: at.redact ? "RESTRICT" : "ALLOW", reason: allowReason, responseHash: logging === "none" || kind !== "chat" ? null : fingerprint(answer), usage, detail: tried.length ? { fallbackFrom: tried } : undefined });
     if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rc.id, seal(JSON.stringify({ prompt: redact(text).slice(0, 50_000), answer: redact(answer).slice(0, 50_000) }), `prompt:${rc.id}`));
+    if (stream) {
+      // The provider answered without streaming: send the whole answer as one event, as OpenAI clients expect.
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-ObeyMe-Receipt": rc.id });
+      const choices = (data.choices ?? []).map((c: any, i: number) => ({ index: i, delta: { role: "assistant", content: textOf(c?.message?.content) }, finish_reason: c?.finish_reason ?? "stop" }));
+      res.end(`data: ${JSON.stringify({ id: data.id, object: "chat.completion.chunk", model: alias, choices })}\n\ndata: [DONE]\n\n`);
+      return;
+    }
     return json(res, 200, { ...data, model: alias, obeyme: { receipt: rc.id, level: at.level, provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], redacted: at.redact, hidden: at.redact ? sensitive : [] } }, { "X-ObeyMe-Receipt": rc.id });
   }
-  const rc = issue({ kind: "ai.request", decision: "DENY", reason: `Every provider allowed to receive this Level ${p.level} request failed. It was not sent anywhere else.`, policy: "fail-closed", agent: agentRef, authority: [a.ownerName, a.name], level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { tried, refused: p.refused } });
-  shield.error("No allowed AI provider answered", "/v1/chat/completions");
+  const rc = issue({ kind: kindName, decision: "DENY", reason: `Every provider allowed to receive this Level ${p.level} request failed. It was not sent anywhere else.`, policy: "fail-closed", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { tried, refused: p.refused } });
+  shield.error("No allowed AI provider answered", where);
   return fail(res, 503, "No allowed provider is available right now. The request was not sent to any other provider.", "allowed_route_unavailable", { tried }, rc.id);
 }
 
@@ -171,7 +256,8 @@ export async function gateway(req: IncomingMessage, res: ServerResponse, path: s
       }
       return json(res, 200, { object: "list", data: [...seen.values()], agent: { name: a.name, level: a.level } }), true;
     }
-    if (method === "POST" && path === "/v1/chat/completions") return await chat(req, res, a), true;
+    if (method === "POST" && path === "/v1/chat/completions") return await routed(req, res, a, "chat"), true;
+    if (method === "POST" && path === "/v1/embeddings") return await routed(req, res, a, "embeddings"), true;
     if (method === "POST" && path === "/v1/actions") {
       const out = await requestAction(a, await readJson(req), String(req.headers["x-obeyme-delegation"] ?? "") || null, clientIp(req));
       if (out.decision === "DENY") return fail(res, 403, out.why ?? "Refused.", "action_denied", {}, out.receipt), true;

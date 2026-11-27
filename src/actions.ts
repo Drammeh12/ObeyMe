@@ -16,6 +16,8 @@ import { agent as getAgent, grantFor, tool as getTool, toolSecret, type Agent, t
 import { decideAction, narrow, within } from "./policy.ts";
 import { issue } from "./receipts.ts";
 import type { User } from "./auth.ts";
+import { scan, levelOf } from "./detect.ts";
+import * as install from "./location.ts";
 import * as shield from "./shield.ts";
 
 export const APPROVAL_HOURS = 24;
@@ -153,11 +155,14 @@ export async function request(a: Agent, body: any, delegationId: string | null, 
   const amount = body.amount === undefined || body.amount === null ? null : Number(body.amount);
   const input = body.input && typeof body.input === "object" ? body.input : {};
   const eff = effectiveGrant(a, tt, delegationId);
-  const d = eff.why ? { decision: "DENY" as const, why: eff.why } : decideAction(eff.grant, amount);
+  // What the agent sends to the tool passes through this installation too.
+  const inputLevel = Math.max(a.level, levelOf(scan(JSON.stringify(input))));
+  const here = install.refuses(inputLevel);
+  const d = here ? { decision: "DENY" as const, why: here } : eff.why ? { decision: "DENY" as const, why: eff.why } : decideAction(eff.grant, amount);
   const authority = [a.ownerName, ...eff.chain];
   const agentRef = { id: a.id, name: a.name, owner: a.ownerName, department: a.department };
   if (d.decision === "DENY") {
-    const r = issue({ kind: "action.request", decision: "DENY", reason: d.why, policy: "tool-grant", agent: agentRef, authority, action: { id: "", tool: tt.name, amount, status: "denied" }, detail: { delegation: delegationId } });
+    const r = issue({ kind: "action.request", decision: "DENY", reason: d.why, policy: here ? "installation-location" : "tool-grant", agent: agentRef, authority, action: { id: "", tool: tt.name, amount, status: "denied" }, detail: { delegation: delegationId } });
     shield.denied(ip, `/v1/actions/${tt.name}`);
     return { status: 403, view: null, decision: "DENY", why: d.why, receipt: r.id };
   }

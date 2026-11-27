@@ -15,6 +15,7 @@ import { db, tx, now } from "./db.ts";
 import { seal, open, sha256, token, id as newId } from "./crypto.ts";
 import { HttpError, clean } from "./http.ts";
 import type { User } from "./auth.ts";
+import * as install from "./location.ts";
 
 export type Location = "on_premises" | "nigeria" | "outside";
 export const LOCATION_TEXT: Record<Location, string> = { on_premises: "On your own premises", nigeria: "In Nigeria", outside: "Outside Nigeria" };
@@ -112,6 +113,8 @@ export function agentByKey(key: string): Agent | null {
 }
 
 function agentFields(b: any, existing?: Agent) {
+  const lv = level(b.level ?? existing?.level);
+  if (lv > install.maxLevel) throw new HttpError(400, `This ObeyMe installation runs outside Nigeria, so its agents can work with Level ${install.maxLevel} data at most. Run ObeyMe in Nigeria or on your own premises for higher levels.`, "installation_level");
   const name = clean(b.name ?? existing?.name, 60);
   if (name.length < 2) throw new HttpError(400, "Give the agent a name.", "bad_name");
   const owner = db.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").get(String(b.ownerId ?? existing?.ownerId ?? "")) as any;
@@ -119,7 +122,7 @@ function agentFields(b: any, existing?: Agent) {
   const sensitive = (b.sensitive ?? existing?.sensitive ?? "block") === "redact" ? "redact" : "block";
   const mods = Array.isArray(b.models ?? existing?.models) ? (b.models ?? existing?.models).map((m: unknown) => clean(m, 60)).filter(Boolean).slice(0, 50) : [];
   const dailyLimit = Math.max(1, Math.min(1_000_000, Math.floor(Number(b.dailyLimit ?? existing?.dailyLimit ?? 1000)) || 1000));
-  return { name, ownerId: owner.id as string, department: clean(b.department ?? existing?.department ?? "", 60), purpose: clean(b.purpose ?? existing?.purpose ?? "", 300), level: level(b.level ?? existing?.level), sensitive, models: mods, dailyLimit };
+  return { name, ownerId: owner.id as string, department: clean(b.department ?? existing?.department ?? "", 60), purpose: clean(b.purpose ?? existing?.purpose ?? "", 300), level: lv, sensitive, models: mods, dailyLimit };
 }
 
 /** A new agent and its key (shown once). */

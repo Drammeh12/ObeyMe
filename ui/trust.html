@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How ObeyMe handles data</title>
+  <meta name="description" content="How ObeyMe, by Bash Lucent, keeps AI use within NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, and how its decisions can be checked.">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="docs">
+    <div class="brand"><img src="/icon.svg" alt="">ObeyMe<small>Sovereign AI control, by Bash Lucent</small></div>
+    <h1 class="mt">How ObeyMe handles data</h1>
+    <p class="muted">ObeyMe is the one door an organisation's AI requests and AI agents go through. This page explains what it does with data, the rules it is built around, and how anyone can check its decisions.</p>
+
+    <div id="here" class="card mt" hidden></div>
+
+    <h2 class="mt">The four data levels</h2>
+    <p>ObeyMe uses the levels of NITDA's National Digital Cloud Policy (August 2026). Each agent is given the highest level it works with; a request is raised to Level 3 when it contains a BVN, NIN, bank account or card number. Each AI provider is given its location and the highest level it may receive.</p>
+    <div class="scroll"><table class="t">
+      <thead><tr><th>Level</th><th>In the policy</th><th>What ObeyMe does</th></tr></thead>
+      <tbody>
+        <tr><td><span class="lvl l1">L1</span> Open</td><td>Public information; no residency restriction</td><td>May go to any approved provider, in Nigeria or abroad</td></tr>
+        <tr><td><span class="lvl l2">L2</span> Sensitive</td><td>Routine records; hybrid hosting with NITDA's authorisation</td><td>May go abroad only to a provider recorded with a NITDA authorisation reference</td></tr>
+        <tr><td><span class="lvl l3">L3</span> Highly sensitive</td><td>Regulated personal, financial, biometric and health data; stored in Nigeria</td><td>Goes only to models in Nigeria or on the organisation's premises; refused otherwise</td></tr>
+        <tr><td><span class="lvl l4">L4</span> Classified</td><td>National security and critical infrastructure; hosted and processed in Nigeria</td><td>Goes only to models in Nigeria or on the organisation's premises; refused otherwise</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small muted mt">When the allowed models are unavailable, ObeyMe refuses the request. It never quietly sends it somewhere else. ObeyMe also applies the levels to itself: an installation outside Nigeria refuses anything above what may leave the country.</p>
+
+    <h2 class="mt">Payment data and personal data</h2>
+    <p>The CBN requires payment transaction data generated in Nigeria to be stored in Nigeria from 1 January 2027. ObeyMe treats bank account and card numbers as Level 3, so they stay with models in Nigeria. Under the Nigeria Data Protection Act 2023, organisations must protect personal data and control transfers abroad: ObeyMe can hide personal details before a request leaves, keeps prompts only as keyed fingerprints unless the organisation chooses to keep sealed copies, and seals every stored secret with AES-256-GCM.</p>
+
+    <h2 class="mt">AI agents</h2>
+    <p>Every agent has a name, a responsible person, a data level and its own key. It can do only what it has been allowed: each tool is allowed, needs one person, needs two people, or is refused, with limits in naira for anything that moves money. The person responsible for an agent cannot approve its actions. Agents can pass on narrower authority for a limited time, never more than they have. Any agent can be paused or revoked at once, and a kill switch stops all AI activity.</p>
+
+    <h2 class="mt">Sovereignty Receipts</h2>
+    <p>Every decision gets a receipt: who acted, on whose authority, at which level, where the data was processed, which rule decided, and what happened. Receipts cannot be edited, each includes the one before it, and each is signed with this installation's key, published at <a href="/.well-known/obeyme-receipt-key">/.well-known/obeyme-receipt-key</a>. An auditor can check an export on their own computer. A receipt proves the record was not changed after it was written; it records what ObeyMe saw and decided.</p>
+
+    <h2 class="mt">Watched by Lucent Shield</h2>
+    <p>Lucent Shield, Bash Lucent's security product, can receive ObeyMe's security events: unknown agent keys, actions refused for going beyond an agent's authority, and AI provider failures. Its Detective turns them into incidents for the security team. Only counts, addresses and short descriptions are sent, never prompts, answers, keys or what agents send to tools.</p>
+
+    <h2 class="mt">The Bash Lucent family</h2>
+    <p><b>ObeyMe</b> controls how AI is used. <b>Lucent Shield</b> finds and watches security problems in code, websites, cloud accounts and servers. <b>Bash Cloud</b> hosts applications and puts each one behind Lucent Shield's protection. ObeyMe can run on Bash Cloud for demonstrations; for personal, financial or government data it runs in Nigeria or on the organisation's own servers, because where ObeyMe runs matters as much as where the models run.</p>
+
+    <h2 class="mt">What we do not claim</h2>
+    <p>ObeyMe gives organisations controls and evidence for their duties under these rules. It does not make an organisation compliant by itself, it is not a certification, and it can only control requests that go through it: provider keys and tool credentials should be held only by ObeyMe, and direct access to outside AI services should be blocked. Detection of identifiers is pattern-based and is one layer of protection; the level an administrator gives each agent is the main control.</p>
+
+    <h2 class="mt">Contact</h2>
+    <p>Questions and security reports: <a href="mailto:info@bashcloud.io">info@bashcloud.io</a>. Partnerships and deployments: <a href="mailto:saleem@bashcloud.io">saleem@bashcloud.io</a>.</p>
+    <p class="small muted mt"><a href="/">Sign in</a> <a href="/docs">API</a></p>
+  </main>
+  <script src="/trust.js"></script>
+</body>
+</html>

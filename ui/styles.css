@@ -145,3 +145,27 @@ pre.json { background: #101418; color: #d7e3dc; padding: 12px; border-radius: 10
 main.docs { margin: 0 auto; max-width: 760px; padding: 28px 16px 60px; }
 main.docs .brand { padding-left: 0; }
 code { font-family: var(--mono); font-size: 13px; background: #eef0ec; padding: 1px 5px; border-radius: 5px; }
+
+/* the sovereignty statement and notices */
+footer.sov { margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 900px; }
+footer.sov p { margin: 0 0 8px; }
+footer.sov b { color: var(--ink2); }
+footer.sov .fam { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; }
+footer.sov .fam span:first-child { font-weight: 650; color: var(--ink2); }
+.auth footer.sov { margin-top: 18px; }
+.demo, .notice { border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; font-size: 14.5px; }
+.demo { background: #efe7ff; border: 1px solid #cbb8f2; color: #3d2a70; }
+.notice { background: var(--amber-t); border: 1px solid #ecd29b; color: #5b3b00; }
+.card.finding { border-left: 4px solid var(--line2); }
+.card.finding.high { border-left-color: var(--red); } .card.finding.medium { border-left-color: var(--amber); } .card.finding.low { border-left-color: var(--blue); } .card.finding.good { border-left-color: var(--green); }
+.report .card.finding + .card.finding { margin-top: 10px; }
+textarea.i { font-family: var(--mono); font-size: 13px; }
+@media print {
+  .side, .kill, .killbar, .noprint, .btns .btn, footer.sov .fam a { display: none !important; }
+  .shell { display: block; } main { padding: 0; max-width: none; }
+  body { background: #fff; } .card { break-inside: avoid; border-color: #ccc; }
+}
+main.docs .brand small { display: block; font-weight: 500; font-size: 11.5px; color: var(--muted); }
+main.docs h2.mt { margin-top: 26px; margin-bottom: 8px; }
+main.docs p { line-height: 1.65; }
+main.docs p a + a { margin-left: 14px; }

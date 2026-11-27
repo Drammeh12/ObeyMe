@@ -16,6 +16,7 @@
  * recorded was true; it records what ObeyMe saw and decided.
  */
 import { db, tx, now } from "./db.ts";
+import * as install from "./location.ts";
 import { sha256, signReceipt, verifyReceiptSignature, receiptKeyId, receiptPublicPem, id as newId } from "./crypto.ts";
 
 export type Decision = "ALLOW" | "DENY" | "REQUIRE_APPROVAL" | "RESTRICT" | "ESCALATE" | "RECORD";
@@ -50,11 +51,14 @@ export function canonical(v: unknown): string {
 
 const GENESIS = "0".repeat(64);
 
-export function issue(input: ReceiptInput): { id: string; seq: number; hash: string } {
+/** A receipt id given out before the receipt is written (a streamed answer gets it in the first header). */
+export const reserveId = () => newId("rcp");
+
+export function issue(input: ReceiptInput, presetId?: string): { id: string; seq: number; hash: string } {
   return tx(() => {
     const last = db.prepare("SELECT seq, hash FROM receipts ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string } | undefined;
     const seq = (last?.seq ?? 0) + 1;
-    const body = { ...input, id: newId("rcp"), seq, at: now(), key: receiptKeyId() };
+    const body = { ...input, installation: { location: install.location, demo: install.demo || undefined }, id: presetId ?? newId("rcp"), seq, at: now(), key: receiptKeyId() };
     const prev = last?.hash ?? GENESIS;
     const hash = sha256(prev + canonical(body));
     const signature = signReceipt(hash);

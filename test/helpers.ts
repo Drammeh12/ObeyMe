@@ -19,7 +19,20 @@ export async function upstream(name: string): Promise<Upstream> {
     if (u.mode === "error") { res.writeHead(500); res.end("{}"); return; }
     if (req.url === "/v1/models") { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ id: `${name}-model` }] })); return; }
     const body = JSON.parse(raw || "{}");
-    u.received.push({ body, auth: req.headers.authorization });
+    u.received.push({ body, auth: req.headers.authorization, path: req.url });
+    if (req.url === "/v1/embeddings") {
+      const inputs = Array.isArray(body.input) ? body.input : [body.input];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ object: "list", model: body.model, data: inputs.map((_: unknown, i: number) => ({ object: "embedding", index: i, embedding: [0.1, 0.2, 0.3] })), usage: { prompt_tokens: 4, total_tokens: 4 } }));
+      return;
+    }
+    if (body.stream) {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (const piece of [`${name} `, "streams ", "an answer."]) res.write(`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: piece } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } })}\n\n`);
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     const last = body.messages?.[body.messages.length - 1]?.content ?? "";
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: "chatcmpl-1", object: "chat.completion", model: body.model, choices: [{ index: 0, message: { role: "assistant", content: `${name} answered: ${String(last).slice(0, 60)}` }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }));
@@ -77,4 +90,15 @@ export function agentClient(base: string, key: string) {
     const raw = await r.text(); let data: any = null; try { data = JSON.parse(raw); } catch { data = raw; }
     return { status: r.status, data, receipt: r.headers.get("x-obeyme-receipt") };
   };
+}
+
+/** A ready installation: the owner signed in with two-step login, and one provider and model. */
+export async function ready(om: { base: string }, providerUrl: string, location = "on_premises", maxLevel = 4) {
+  const owner = client(om.base);
+  await owner.call("/api/setup", "POST", { code: "setup-code-for-tests", email: "owner@kolabank.ng", name: "Owner One", password: "Owner-Long-Password-1" });
+  await owner.twoStep();
+  const p = (await owner.call("/api/providers", "POST", { name: "Local", baseUrl: providerUrl, location, maxLevel })).data.provider;
+  await owner.call("/api/models", "POST", { alias: "assistant", providerId: p.id, upstream: "m", priority: 1 });
+  const me = (await owner.call("/api/me")).data.user;
+  return { owner, me };
 }

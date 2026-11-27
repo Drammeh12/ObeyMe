@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const root = document.getElementById("root");
-  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0;
+  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null;
 
   // ---------- helpers ----------
   function h(tag, props, ...kids) {
@@ -68,8 +68,29 @@
   }
   const brand = () => h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), h("div", {}, "ObeyMe", h("small", { text: "Sovereign AI control, by Bash Lucent" })));
 
+  // ---------- the sovereignty statement, on every screen ----------
+  function footer() {
+    const f = STATE && STATE.installation, sh = STATE && STATE.shield;
+    if (!f) return null;
+    const runs = `${f.text.charAt(0).toLowerCase()}${f.text.slice(1)}${f.place ? ` (${f.place})` : ""}`;
+    const where = f.demo ? `This demonstration runs ${f.location === "unknown" ? "where its operator chose" : runs}. It allows every level only so the rules can be shown, with made-up data.`
+      : f.location === "unknown" ? "Where this installation runs has not been stated." : `This installation runs ${runs}, so it may carry data up to Level ${f.maxLevel}.`;
+    return h("footer", { class: "sov" },
+      h("p", {}, h("b", { text: "Built around NITDA's data levels. " }), "ObeyMe uses the four data levels of NITDA's National Digital Cloud Policy (2026). Level 3 and 4 data goes only to AI models in Nigeria or on your own premises; data goes abroad only at Level 1, or at Level 2 with NITDA's authorisation. BVNs, NINs, bank account and card numbers are treated as Level 3, in line with the CBN's rule that payment data stays in Nigeria. Personal details can be hidden before anything is sent, and prompts are kept only as keyed fingerprints unless you choose otherwise, supporting your duties under the Nigeria Data Protection Act 2023."),
+      h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield." : "Security events can be watched by Lucent Shield once it is connected.", " Every decision is recorded in a signed Sovereignty Receipt."),
+      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" })));
+  }
+  function notices() {
+    const f = STATE && STATE.installation;
+    if (!f) return null;
+    if (f.demo) return h("div", { class: "demo", role: "note" }, h("b", { text: "Demonstration. " }), "Use made-up data only. Every level is allowed here so the rules can be shown, and every receipt is marked as a demonstration.");
+    if (f.location === "outside") return h("div", { class: "notice", role: "note" }, h("b", { text: "Outside Nigeria. " }), `This installation runs ${f.place ? `in ${f.place}` : "outside Nigeria"}, so it refuses data above Level ${f.maxLevel}. Run ObeyMe in Nigeria or on your own premises for personal, financial or government data.`);
+    if (f.location === "unknown" && CAN.manage) return h("div", { class: "notice", role: "note" }, h("b", { text: "Say where ObeyMe runs. " }), "Set OBEYME_LOCATION (on_premises, nigeria or outside) and OBEYME_PLACE, so its own location is shown and enforced.");
+    return null;
+  }
+
   // ---------- signing in ----------
-  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form))))); }
+  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), footer()))); }
   function submitter(f, fn) {
     const err = h("div", { class: "err", role: "alert" }); f.append(err);
     f.addEventListener("submit", async (e) => { e.preventDefault(); err.textContent = ""; const b = f.querySelector("button[type=submit]"); b.disabled = true; try { await fn(formData(f)); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } });
@@ -111,7 +132,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null)));
@@ -120,8 +141,9 @@
       h("aside", { class: "side" }, brand(), nav, h("div", { class: "me" }, h("b", { text: ME.name }), `${ME.role[0].toUpperCase()}${ME.role.slice(1)}`)),
       h("main", {},
         KILL.on ? h("div", { class: "killbar", role: "alert" }, h("span", { text: `All AI activity is stopped${KILL.by ? ` by ${KILL.by}` : ""}: ${KILL.reason || ""}` }), killBtn) : null,
+        notices(),
         h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
-        content)));
+        content, footer())));
   }
   async function toggleKill() {
     if (KILL.on) { if (!confirm("Allow AI activity again?")) return; await api("/api/kill", { method: "POST", body: { on: false } }); toast("AI activity is allowed again."); return render(); }
@@ -322,6 +344,28 @@
       h("details", { class: "mt" }, h("summary", { text: "The full receipt" }), h("pre", { class: "json", text: JSON.stringify(d.receipt, null, 2) })));
   }
 
+  // ---------- the Readiness Check ----------
+  async function readinessView() {
+    if (!CAN.manage && !CAN.audit) return shell(h("div", { class: "empty", text: "The Readiness Check is for owners, admins and auditors." }), "Readiness Check");
+    const r = await api("/api/readiness");
+    const SEV = { high: ["red", "Fix first"], medium: ["amber", "Fix soon"], low: ["blue", "Worth doing"], good: ["green", "In place"] };
+    const card = (f) => { const [c, t] = SEV[f.severity]; return h("div", { class: `card finding ${f.severity}` }, h("div", { class: "btns" }, h("span", { class: `pill ${c}`, text: t }), f.rule ? h("span", { class: "small muted", text: f.rule }) : null), h("h3", { class: "mt", text: f.title }),
+      h("dl", { class: "kv mt" }, h("dt", { text: "What we saw" }), h("dd", { text: f.seen }), h("dt", { text: "Why it matters" }), h("dd", { text: f.why }), h("dt", { text: "What to do" }), h("dd", { text: f.fix }))); };
+    const ta = h("textarea", { class: "i", rows: 6, placeholder: "Paste lines from your proxy or DNS log here, or choose a file. Squid, nginx, dnsmasq, Windows DNS and most firewall exports work." });
+    const file = h("input", { type: "file", accept: ".log,.txt,.csv,text/*", onchange: async () => { const f = file.files[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) return toast("Choose a file under 20 MB, or split it.", true); ta.value = await f.text(); } });
+    const run = h("button", { class: "btn", type: "button", onclick: async () => { run.disabled = true; try { await api("/api/readiness/scan", { method: "POST", body: { log: ta.value } }); toast("Checked. The log was not kept."); render(); } catch (e) { toast(e.message, true); } finally { run.disabled = false; } } }, "Check this log");
+    const sc = r.scan;
+    shell(h("div", { class: "report" },
+      h("div", { class: "grid g4" }, ["high", "medium", "low", "good"].map((k) => h("div", { class: `card stat ${k === "high" ? "bad" : k === "medium" ? "warn" : k === "good" ? "good" : ""}` }, h("b", { class: "num", text: String(r.counts[k]) }), h("span", { text: SEV[k][1] })))),
+      h("p", { class: "small muted mt", text: `${r.note} Prepared ${new Date(r.at).toLocaleString()} by ObeyMe ${r.version}.` }),
+      h("div", { class: "mt" }, r.findings.map(card)),
+      CAN.manage ? h("div", { class: "card mt noprint" }, h("h2", { text: "AI used around ObeyMe" }), h("p", { class: "sub", text: "Find staff and systems using outside AI services directly, with no data-level check and no record. Only the counts are kept; the log itself never is." }), ta, h("div", { class: "btns mt" }, file, run)) : null,
+      sc ? h("div", { class: "card mt" }, h("h2", { text: "Last network check" }), h("p", { class: "sub", text: `${sc.lines.toLocaleString()} lines checked on ${new Date(sc.at).toLocaleString()} by ${sc.by}; ${sc.matched.toLocaleString()} went to AI services.` }),
+        sc.services.length ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Service" }), h("th", { text: "Requests" }), h("th", { text: "Addresses" }), h("th", { text: "Busiest addresses" }))),
+          h("tbody", {}, sc.services.map((x) => h("tr", {}, h("td", { text: x.service }), h("td", { class: "num", text: String(x.requests) }), h("td", { class: "num", text: String(x.sources) }), h("td", { class: "small", text: x.top.slice(0, 3).map((t) => `${t.source} (${t.requests})`).join(", ") })))))) : h("p", { class: "muted", text: "No outside AI services were found in that log." })) : null),
+      "Readiness Check", "A review of how ready your organisation's AI is for NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, with what to fix first.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
+  }
+
   // ---------- settings ----------
   async function settingsView() {
     const s = await api("/api/settings");
@@ -335,6 +379,15 @@
       inviteOut.replaceChildren(copyBox("Invitation link", location.origin + r.link, r.note));
     }) : null;
     const inviteOut = h("div", { class: "mt" });
+    const pwForm = submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Current password", input("current", { type: "password", required: true, autocomplete: "current-password" })), field("New password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters.")),
+      h("button", { class: "btn", type: "submit" }, "Change password")), async (b) => { await api("/api/password", { method: "POST", body: b }); toast("Password changed. Your other sessions were signed out."); render(); });
+    let backupsCard = null;
+    if (CAN.manage) {
+      const bk = await api("/api/backups");
+      backupsCard = h("div", { class: "card" }, h("h2", { text: "Backups" }), h("p", { class: "sub", text: `${bk.hours > 0 ? `A sealed backup is made every ${bk.hours} hours and the newest 7 are kept.` : "Automatic backups are off (OBEYME_BACKUP_HOURS=0)."} Backups open only with the master key, so keep a copy of it somewhere safe. Download copies to keep away from this server.` }),
+        bk.backups.length ? h("div", { class: "rows" }, bk.backups.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t mono", text: x.name }), h("div", { class: "m", text: `${(x.size / 1024).toFixed(0)} KB, ${when(x.at)}` })), h("a", { class: "btn ghost small", href: `/api/backups/${encodeURIComponent(x.name)}` }, "Download")))) : h("p", { class: "muted", text: "No backup yet." }),
+        h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async (e) => { e.target.disabled = true; try { await api("/api/backups", { method: "POST", body: {} }); toast("Backup made."); render(); } catch (x) { toast(x.message, true); e.target.disabled = false; } } }, "Make a backup now")));
+    }
     shell(h("div", {},
       CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1" } }); toast("Saved."); } }, "Save")))) : null,
@@ -346,12 +399,25 @@
         h("h3", { class: "mt", text: "Invite someone" }), h("div", { class: "mt" }, inviteForm), inviteOut) : null,
       h("div", { class: "card" }, h("h2", { text: "Connected products" }), h("dl", { class: "kv" }, h("dt", { text: "Lucent Shield" }), h("dd", { text: s.shield.connected ? `Security events go to ${s.shield.target}, where Detective opens incidents for key guessing and probing.` : "Not connected. Set LUCENT_SHIELD_URL and LUCENT_SHIELD_APP_KEY to send security events to Lucent Shield." }),
         h("dt", { text: "Master key" }), h("dd", { text: s.keyFromEnv ? "Set by your operators (OBEYME_DATA_KEY)." : "A file on this server. Setting OBEYME_DATA_KEY keeps it apart from the data." }))),
-      h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}. Two-step login is on.` }), h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out"))),
+      backupsCard,
+      aboutCard(),
+      h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}. Two-step login is on.` }),
+        h("h3", { text: "Change your password" }), h("div", { class: "mt" }, pwForm), h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out")))),
     "Settings", "People, what is kept, and connected products.");
   }
 
+  function aboutCard() {
+    const f = STATE.installation;
+    return h("div", { class: "card" }, h("h2", { text: "About this installation" }), h("dl", { class: "kv" },
+      h("dt", { text: "Runs" }), h("dd", { text: `${f.text}${f.place ? `: ${f.place}` : ""}` }),
+      h("dt", { text: "Highest data level" }), h("dd", { text: `Level ${f.maxLevel}${f.location === "outside" && f.authorisationRef ? ` (NITDA authorisation ${f.authorisationRef})` : ""}` }),
+      f.demo ? [h("dt", { text: "Demonstration" }), h("dd", { text: "Yes: made-up data only" })] : null,
+      h("dt", { text: "Version" }), h("dd", { text: `ObeyMe ${STATE.version}` }),
+      h("dt", { text: "Family" }), h("dd", { text: "A Bash Lucent product. Lucent Shield watches its security events; Bash Cloud can host it." })));
+  }
+
   // ---------- routing ----------
-  const VIEWS = { overview, agents: agentsView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, settings: settingsView };
+  const VIEWS = { overview, agents: agentsView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; }
@@ -363,6 +429,7 @@
   async function boot() {
     const inv = location.hash.match(/^#invite=([A-Za-z0-9_-]+)$/);
     const s = await api("/api/state");
+    STATE = s;
     if (s.setup) return setupPage();
     if (!s.user) return inv ? invitePage(inv[1]) : loginPage();
     if (s.twoStepNeeded) return twoStepPage();

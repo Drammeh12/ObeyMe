@@ -18,14 +18,15 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.1)
+## What works today (version 0.2)
 
 | | Status |
 |---|---|
-| Unified AI API, OpenAI-compatible (`/v1/models`, `/v1/chat/completions`) | Working |
+| Unified AI API, OpenAI-compatible (`/v1/models`, `/v1/chat/completions` with streaming, `/v1/embeddings`) | Working |
 | AI providers with a location (on premises, in Nigeria, outside Nigeria) and the highest data level each may receive | Working |
 | Rules enforced when saving: outside Nigeria at most Level 2, and Level 2 only with a NITDA authorisation reference | Working |
 | Routing by data level, with fallback that never goes to a provider not allowed to receive the data (fails closed) | Working |
+| ObeyMe applies the levels to itself: an installation outside Nigeria refuses data above Level 1 (Level 2 with a NITDA reference), and agents above that level cannot be registered there; a clearly marked demonstration mode for made-up data | Working |
 | Detection of BVN, NIN, Nigerian phone numbers, NUBAN account numbers, card numbers and email addresses; they raise a request to Level 3 | Working (pattern-based) |
 | Per agent: refuse, or hide those details before sending to a lower-level provider | Working |
 | Agents: name, responsible person, department, purpose, data level, own key (shown once, stored as a hash), allowed models, daily limit | Working |
@@ -37,11 +38,13 @@ The tools that exist were built for other countries' rules, often run from abroa
 | Kill switch: one tap stops every AI request and every action, including ones already approved | Working |
 | Sovereignty Receipts: append-only, linked by hash, signed with Ed25519, public key published, offline verifier | Working |
 | Prompts: keep nothing, keyed fingerprints (default), or a sealed copy with personal details hidden | Working |
-| Dashboard for phone and desktop; people with roles (owner, admin, approver, auditor, viewer); two-step login required for everyone | Working |
+| Dashboard for phone and desktop; people with roles (owner, admin, approver, auditor, viewer); two-step login required for everyone; password change that ends other sessions | Working |
+| The sovereignty statement on every screen, and a public page explaining how data is handled (`/trust`) | Working |
+| Sovereign AI Readiness Check: a review of the installation with fixes tied to NITDA, CBN and NDPA, and a scan of proxy or DNS logs for AI services used around ObeyMe (the log is never stored); printable | Working |
+| Encrypted backups (daily by default, newest 7 kept, downloadable, restore tool that needs the master key) | Working |
 | Reports to Lucent Shield (unknown keys, refused actions, provider failures), where Detective opens incidents | Working, tested against a real Lucent Shield |
 | Runs on Bash Cloud as it is (Node.js 22, its port, its persistent disk) | Working |
-| Streaming answers, embeddings, image and audio models | Planned |
-| Sovereign AI Readiness Check (who in the organisation uses outside AI tools) | Planned |
+| Image and audio models; single sign-on for staff (OIDC); signed offline update packages; an MCP gateway for agent tools | Planned |
 | Infrastructure registry, data source catalogue, private AI applications with document search | Planned (see the blueprint) |
 | Hardware key storage (HSM), government-controlled keys for Level 4, offline signed update packages | Planned |
 | Several organisations on one installation | Not planned for now: each organisation runs its own |
@@ -95,13 +98,22 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `OBEYME_RECEIPT_KEY` | Optional Ed25519 private key (PEM) for signing receipts; else a file in the data directory |
 | `OBEYME_SETUP_CODE` | Optional fixed setup code for the first owner; else one is printed at start |
 | `OBEYME_PUBLIC_URL` | Public address (https sets Secure cookies and HSTS) |
+| `OBEYME_LOCATION` | Where ObeyMe itself runs: `on_premises`, `nigeria` or `outside` (on Bash Cloud the default is `outside`) |
+| `OBEYME_PLACE` | A description shown to people, such as "Lagos, Rack Centre" |
+| `OBEYME_AUTHORISATION_REF` | NITDA authorisation that lets an installation outside Nigeria carry Level 2 |
+| `OBEYME_DEMO` | `1` for a demonstration with made-up data: every level allowed, marked everywhere |
+| `OBEYME_BACKUP_HOURS` | Hours between automatic backups (default 24, `0` turns them off) |
 | `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
 | `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
 
 ## On Bash Cloud
 
-Add the repository as a service. Bash Cloud recognises it (Node.js 22, `npm start`), gives it its port, and puts it behind Lucent Shield's protection. Give the service a disk: ObeyMe stores its database and keys there, so they survive redeploys. Set `TRUST_PROXY=1` and `OBEYME_DATA_KEY`.
+Add the repository as a service. Bash Cloud recognises it (Node.js 22, `npm start`), gives it its port, and puts it behind Lucent Shield's protection. Give the service a disk: ObeyMe stores its database, keys and backups there, so they survive redeploys. Set `TRUST_PROXY=1` and `OBEYME_DATA_KEY`, then open the service's logs for the one-time setup code.
+
+It is light: about 115 MB of memory while running, under 0.5 MB of code, and roughly 1 KB of disk per AI request recorded (100,000 requests is about 100 MB). Bash Cloud's free month (512 MB of memory, 1 GB of disk) is enough to start.
+
+Bash Cloud runs in Johannesburg today, so ObeyMe there treats itself as outside Nigeria and refuses data above Level 1. That is right for trying it and for demonstrations (set `OBEYME_DEMO=1` to show every rule with made-up data). For personal, financial or government data, run it in Nigeria or on the organisation's own servers, and set `OBEYME_LOCATION` accordingly.
 
 ## With Lucent Shield
 

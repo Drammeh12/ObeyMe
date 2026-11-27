@@ -11,6 +11,11 @@ import * as reg from "./registry.ts";
 import { issue, list as listReceipts, get as getReceipt, verifyChain, exportAll } from "./receipts.ts";
 import { actionsList, action, decide, delegations, revokeDelegation, killed } from "./actions.ts";
 import * as shield from "./shield.ts";
+import * as install from "./location.ts";
+import * as backup from "./backup.ts";
+import * as readiness from "./readiness.ts";
+import { readFileSync } from "node:fs";
+import { VERSION } from "./version.ts";
 
 const loginLimit = limiter(10, 15 * 60_000);
 const anyLimit = limiter(600, 60_000);
@@ -56,7 +61,7 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, version: VERSION }), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
@@ -100,6 +105,13 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     }
     if (!s.twoStep) throw new HttpError(403, "Set up two-step login first.", "two_step_required");
 
+    if (method === "POST" && path === "/api/password") {
+      const b = await readJson(req);
+      if (!loginLimit(`password:${w.user.id}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      auth.changePassword(w.user, String(b.current ?? ""), String(b.password ?? ""), s.tokenHash);
+      record(w, "admin.password-changed", `${w.user.name} changed their password; their other sessions were ended.`);
+      return json(res, 200, { ok: true }), true;
+    }
     if (method === "GET" && path === "/api/me") return json(res, 200, { user: reg.publicUser(w.user), can: Object.fromEntries((["view", "approve", "audit", "manage", "members"] as auth.Perm[]).map((p) => [p, auth.can(w.user.role, p)])) }), true;
     if (method === "GET" && path === "/api/overview") return json(res, 200, overview()), true;
 
@@ -259,6 +271,36 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
         if (p) stored = JSON.parse(open(p.sealed, `prompt:${r.id}`));
       }
       return json(res, 200, { receipt: r, stored }), true;
+    }
+
+    // ---------- the Readiness Check ----------
+    if (path === "/api/readiness" && method === "GET") {
+      if (!auth.can(w.user.role, "manage") && !auth.can(w.user.role, "audit")) throw new HttpError(403, "Your role does not allow this.", "forbidden");
+      return json(res, 200, { ...readiness.report(), version: VERSION }), true;
+    }
+    if (path === "/api/readiness/scan" && method === "POST") {
+      need(w, "manage");
+      const b = await readJson(req, 20 * 1024 * 1024);
+      const text = String(b.log ?? "");
+      if (text.trim().length < 10) throw new HttpError(400, "Paste or upload a proxy or DNS log.", "no_log");
+      const result = readiness.scanLog(text);
+      readiness.saveScan(result, w.user.name);
+      record(w, "readiness.scan", `${w.user.name} checked ${result.lines} log lines: ${result.services.length ? result.services.map((s) => `${s.service} ${s.requests}`).join(", ") : "no AI services found"}. The log itself was not kept.`, { lines: result.lines, matched: result.matched, services: result.services.map((s) => ({ service: s.service, requests: s.requests, sources: s.sources })) });
+      return json(res, 200, { ...readiness.report(), version: VERSION }), true;
+    }
+
+    // ---------- backups ----------
+    if (path === "/api/backups" && method === "GET") { need(w, "manage"); return json(res, 200, { backups: backup.list(), hours: Number(process.env.OBEYME_BACKUP_HOURS ?? 24) }), true; }
+    if (path === "/api/backups" && method === "POST") { need(w, "manage"); return json(res, 201, { backup: backup.make(w.user.name) }), true; }
+    const bk = path.match(/^\/api\/backups\/([A-Za-z0-9.-]+)$/);
+    if (bk && method === "GET") {
+      need(w, "manage");
+      const file = backup.path(bk[1]);
+      if (!file) throw new HttpError(404, "No such backup.", "not_found");
+      record(w, "backup.downloaded", `${w.user.name} downloaded backup ${bk[1]}.`);
+      res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${bk[1]}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(readFileSync(file));
+      return true;
     }
 
     // ---------- kill switch and settings ----------

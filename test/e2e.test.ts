@@ -88,7 +88,33 @@ test("ObeyMe end to end", async () => {
   assert.equal(foreign.received.length, before2);
   local.mode = "ok";
   assert.equal((await ask(S, "assistant", "Records summary")).status, 200);
-  assert.equal((await A("/v1/chat/completions", "POST", { model: "assistant", stream: true, messages: [{ role: "user", content: "hi" }] })).data.error.code, "stream_unsupported");
+
+  // streaming: passed through as it arrives, with the receipt id in the first header and the receipt written at the end
+  const sr = await fetch(om.base + "/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${loan.key}`, "content-type": "application/json" }, body: JSON.stringify({ model: "assistant", stream: true, messages: [{ role: "user", content: "Stream please" }] }) });
+  assert.equal(sr.status, 200);
+  assert.match(String(sr.headers.get("content-type")), /event-stream/);
+  const streamed = await sr.text();
+  assert.match(streamed, /Foreign /);
+  assert.match(streamed, /data: \[DONE\]/);
+  const sid = sr.headers.get("x-obeyme-receipt")!;
+  const sReceipt = (await owner.call(`/api/receipts/${sid}`)).data.receipt.body;
+  assert.equal(sReceipt.detail.streamed, true);
+  assert.equal(sReceipt.usage.total, 8);
+  assert.equal(foreign.received.at(-1).body.stream, true);
+  const blockedStream = await A("/v1/chat/completions", "POST", { model: "foreign-only", stream: true, messages: [{ role: "user", content: "BVN 22123456789" }] });
+  assert.equal(blockedStream.data.error.code, "no_allowed_route", "streaming follows the same rules");
+
+  // embeddings: the same rules
+  r = await A("/v1/embeddings", "POST", { model: "assistant", input: ["policy one", "policy two"] });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.data.length, 2);
+  assert.equal(foreign.received.at(-1).path, "/v1/embeddings");
+  r = await A("/v1/embeddings", "POST", { model: "assistant", input: "Customer NIN 12345678901" });
+  assert.equal(r.status, 200);
+  assert.equal(local.received.at(-1).path, "/v1/embeddings", "sensitive text is embedded by the local model");
+  assert.equal((await H("/v1/embeddings", "POST", { model: "foreign-only", input: "NIN 12345678901" })).status, 200);
+  assert.ok(!JSON.stringify(foreign.received.at(-1).body).includes("12345678901"), "hidden before going abroad");
+  assert.equal((await A("/v1/embeddings", "POST", { model: "assistant", input: { not: "text" } })).data.error.code, "input_required");
 
   // ---- tools and maker-checker approvals ----
   const pay = (await owner.call("/api/tools", "POST", { name: "payments.transfer", description: "Bank transfer", url: tools.url, money: true })).data;
