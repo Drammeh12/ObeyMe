@@ -1,0 +1,376 @@
+/*
+ * The ObeyMe dashboard. Plain JavaScript, no outside code, built only with DOM
+ * methods and textContent (never innerHTML with data), under a strict
+ * Content-Security-Policy.
+ */
+(() => {
+  "use strict";
+  const root = document.getElementById("root");
+  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0;
+
+  // ---------- helpers ----------
+  function h(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") n.className = v;
+      else if (k === "text") n.textContent = v;
+      else if (k === "vars") for (const [p, x] of Object.entries(v)) n.style.setProperty(p, x);
+      else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid instanceof Node ? kid : String(kid));
+    return n;
+  }
+  const svgNS = "http://www.w3.org/2000/svg";
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { method: opts.method || "GET", headers: opts.body !== undefined ? { "content-type": "application/json" } : {}, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, credentials: "same-origin" });
+    let data = null; try { data = await r.json(); } catch { /* none */ }
+    if (r.status === 401 && path !== "/api/state") { boot(); throw new Error("Please sign in again."); }
+    if (!r.ok) { const e = new Error((data && data.error) || `Request failed (${r.status})`); e.code = data && data.code; throw e; }
+    return data;
+  }
+  let tt;
+  function toast(text, bad) { const t = document.getElementById("toast"); t.textContent = text; t.className = `toast on${bad ? " bad" : ""}`; clearTimeout(tt); tt = setTimeout(() => { t.className = "toast"; }, 3200); }
+  const naira = (n) => (n === null || n === undefined ? "any amount" : `₦${Number(n).toLocaleString("en-NG")}`);
+  const when = (iso) => { if (!iso) return ""; const d = new Date(iso), s = (Date.now() - d) / 1000; return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : d.toLocaleString(); };
+  const lvl = (n) => h("span", { class: `lvl l${n}`, title: LEVELS[n], text: `L${n}` });
+  const LEVELS = { 1: "Level 1: open", 2: "Level 2: sensitive", 3: "Level 3: highly sensitive (personal, financial, health)", 4: "Level 4: classified" };
+  const DECISION = { ALLOW: ["green", "Allowed"], RESTRICT: ["blue", "Sent with details hidden"], REQUIRE_APPROVAL: ["amber", "Waiting for a person"], DENY: ["red", "Refused"], RECORD: ["gray", "Recorded"], ESCALATE: ["amber", "Escalated"] };
+  const decisionPill = (d) => { const [c, t] = DECISION[d] || ["gray", d]; return h("span", { class: `pill ${c}`, text: t }); };
+  const STATUS = { active: ["green", "Active"], paused: ["amber", "Paused"], revoked: ["red", "Revoked"], pending: ["amber", "Waiting"], approved: ["blue", "Approved"], executed: ["green", "Done"], rejected: ["red", "Rejected"], failed: ["red", "Failed"], expired: ["gray", "Expired"], denied: ["red", "Refused"] };
+  const statusPill = (s) => { const [c, t] = STATUS[s] || ["gray", s]; return h("span", { class: `pill ${c}`, text: t }); };
+  const field = (label, input, hint) => h("label", { class: "l" }, label, input, hint ? h("small", { text: hint }) : null);
+  const input = (name, props = {}) => h("input", { class: "i", name, ...props });
+  const select = (name, options, value) => h("select", { class: "i", name }, options.map(([v, t]) => h("option", { value: v, selected: String(v) === String(value) }, t)));
+  const formData = (f) => Object.fromEntries(new FormData(f).entries());
+  function copyBox(label, value, note) {
+    const b = h("button", { class: "btn small ghost", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(value); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } } }, "Copy");
+    return h("div", { class: "secret" }, h("b", { text: label }), h("span", { class: "mono", text: value }), h("div", { class: "btns" }, b, h("span", { class: "small muted", text: note })));
+  }
+  function qr(text) {
+    const m = globalThis.lucentQR.matrix(text), n = m.length + 8;
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${n} ${n}`); svg.setAttribute("class", "qr"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "QR code for your authenticator app");
+    const bg = document.createElementNS(svgNS, "rect"); bg.setAttribute("width", n); bg.setAttribute("height", n); bg.setAttribute("fill", "#fff"); svg.append(bg);
+    let d = ""; m.forEach((row, r) => row.forEach((v, c) => { if (v) d += `M${c + 4} ${r + 4}h1v1h-1z`; }));
+    const p = document.createElementNS(svgNS, "path"); p.setAttribute("d", d); p.setAttribute("fill", "#000"); svg.append(p);
+    return svg;
+  }
+  function drawer(...content) {
+    const close = () => { bg.remove(); document.removeEventListener("keydown", esc); };
+    const esc = (e) => { if (e.key === "Escape") close(); };
+    const box = h("div", { class: "drawer", role: "dialog", "aria-modal": "true" }, h("button", { class: "close", type: "button", "aria-label": "Close", onclick: close }, "×"), ...content);
+    const bg = h("div", { class: "drawer-bg", onclick: (e) => { if (e.target === bg) close(); } }, box);
+    document.body.append(bg); document.addEventListener("keydown", esc);
+    box.querySelector("input, select, button:not(.close)")?.focus();
+    return { box, close };
+  }
+  const brand = () => h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), h("div", {}, "ObeyMe", h("small", { text: "Sovereign AI control, by Bash Lucent" })));
+
+  // ---------- signing in ----------
+  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form))))); }
+  function submitter(f, fn) {
+    const err = h("div", { class: "err", role: "alert" }); f.append(err);
+    f.addEventListener("submit", async (e) => { e.preventDefault(); err.textContent = ""; const b = f.querySelector("button[type=submit]"); b.disabled = true; try { await fn(formData(f)); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } });
+    return f;
+  }
+  function setupPage() {
+    authPage("Set up ObeyMe", "Your organisation's control over every AI model and agent.", submitter(h("form", { class: "f" },
+      field("Setup code", input("code", { required: true, autocomplete: "off" }), "Printed in the server's log the first time it starts."),
+      field("Your name", input("name", { required: true, autocomplete: "name" })),
+      field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
+      field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
+      h("button", { class: "btn", type: "submit" }, "Create the owner account")), async (d) => { await api("/api/setup", { method: "POST", body: d }); twoStepPage(); }));
+  }
+  function loginPage() {
+    const code = field("Code from your authenticator app", input("code", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes.");
+    authPage("Sign in", "Your organisation's control over every AI model and agent.", submitter(h("form", { class: "f" },
+      field("Email", input("email", { type: "email", required: true, autocomplete: "email" })),
+      field("Password", input("password", { type: "password", required: true, autocomplete: "current-password" })), code,
+      h("button", { class: "btn", type: "submit" }, "Sign in")), async (d) => {
+      const r = await api("/api/login", { method: "POST", body: d });
+      if (r.twoStepNeeded) twoStepPage(); else boot();
+    }));
+  }
+  function invitePage(t) {
+    authPage("Join your organisation", "You were invited to ObeyMe.", submitter(h("form", { class: "f" },
+      field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
+      h("button", { class: "btn", type: "submit" }, "Join")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, password: d.password } }); history.replaceState(null, "", "/"); twoStepPage(); }));
+  }
+  async function twoStepPage() {
+    const s = await api("/api/2fa/start", { method: "POST", body: {} });
+    authPage("Turn on two-step login", "Required for everyone, before anything else.", submitter(h("form", { class: "f" },
+      h("p", { text: "1. Install Google Authenticator or Microsoft Authenticator on your phone. 2. Tap + and scan this code. 3. Type the 6 digits it shows." }),
+      qr(s.uri), h("p", { class: "small muted" }, "Can't scan? Type this key: ", h("span", { class: "mono", text: s.secret })),
+      field("6-digit code", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code" })),
+      h("button", { class: "btn", type: "submit" }, "Turn it on")), async (d) => {
+      const r = await api("/api/2fa/confirm", { method: "POST", body: d });
+      authPage("Save your recovery codes", "Each works once if you lose your phone.", h("div", {}, h("div", { class: "codes" }, r.recoveryCodes.map((c) => h("span", { text: c }))), h("p", { class: "small muted mt", text: "Store them somewhere safe and offline. They will not be shown again." }), h("button", { class: "btn mt", type: "button", onclick: boot }, "I saved them, continue")));
+    }));
+  }
+
+  // ---------- the shell ----------
+  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["settings", "Settings"]];
+  let KILL = { on: false };
+  function shell(content, title, sub, extra) {
+    const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null)));
+    const killBtn = CAN.manage ? h("button", { class: `kill${KILL.on ? " off" : ""}`, type: "button", onclick: toggleKill }, KILL.on ? "Allow AI again" : "Stop all AI") : null;
+    root.replaceChildren(h("div", { class: "shell" },
+      h("aside", { class: "side" }, brand(), nav, h("div", { class: "me" }, h("b", { text: ME.name }), `${ME.role[0].toUpperCase()}${ME.role.slice(1)}`)),
+      h("main", {},
+        KILL.on ? h("div", { class: "killbar", role: "alert" }, h("span", { text: `All AI activity is stopped${KILL.by ? ` by ${KILL.by}` : ""}: ${KILL.reason || ""}` }), killBtn) : null,
+        h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
+        content)));
+  }
+  async function toggleKill() {
+    if (KILL.on) { if (!confirm("Allow AI activity again?")) return; await api("/api/kill", { method: "POST", body: { on: false } }); toast("AI activity is allowed again."); return render(); }
+    const reason = prompt("Stop ALL AI activity now? Every agent and app is refused until you allow it again.\n\nWhy are you stopping it?");
+    if (!reason) return;
+    try { await api("/api/kill", { method: "POST", body: { on: true, reason } }); toast("All AI activity is stopped."); render(); } catch (e) { toast(e.message, true); }
+  }
+
+  // ---------- overview ----------
+  async function overview() {
+    const o = await api("/api/overview");
+    KILL = o.kill; PENDING = o.pending;
+    const stat = (n, l, cls) => h("div", { class: `card stat ${cls || ""}` }, h("b", { class: "num", text: String(n) }), h("span", { text: l }));
+    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#0b6e4f"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#1f5fbf"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#b42318"]];
+    const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
+      const ps = o.providers.filter((p) => p.location === k);
+      return h("div", { vars: { "--c": c } }, h("h3", {}, h("i"), t), h("div", { class: "why", text: why }),
+        ps.length ? ps.map((p) => h("div", { class: "p", vars: { "--c": c } }, h("b", {}, p.name, p.enabled ? (p.healthy ? h("span", { class: "pill green", text: "Working" }) : p.lastError ? h("span", { class: "pill red", text: "Not answering" }) : h("span", { class: "pill gray", text: "Not checked" })) : h("span", { class: "pill gray", text: "Off" })),
+          h("div", { class: "small muted", text: `May receive data up to Level ${p.maxLevel}` }), h("div", { class: "levels" }, [1, 2, 3, 4].map((l) => h("span", { class: l <= p.maxLevel ? "on" : null }))))) : h("div", { class: "small muted", text: "None." }));
+    }));
+    const recent = o.recent.length ? h("div", { class: "rows" }, o.recent.map((r) => h("div", { class: "row click", onclick: () => openReceipt(r.id) }, decisionPill(r.decision), h("div", { class: "grow" }, h("div", { class: "t", text: r.reason }), h("div", { class: "m", text: `${r.agent ? r.agent + " · " : ""}${when(r.at)}` })))))
+      : h("div", { class: "empty" }, h("b", { text: "Nothing has happened yet." }), "Add an AI provider, register an agent, and its requests will appear here.");
+    const steps = !o.providers.length ? h("div", { class: "card mt" }, h("h2", { text: "Get started" }), h("p", { class: "sub", text: "Three steps to put your AI under control." }),
+      h("ol", {}, h("li", {}, h("a", { href: "#providers", text: "Add an AI provider" }), ": a model on your own servers, in Nigeria, or abroad, with the highest data level it may receive."),
+        h("li", {}, h("a", { href: "#agents", text: "Register an agent" }), ": name it, choose the person responsible and its data level, and copy its key."),
+        h("li", {}, "Point your app at ObeyMe instead of the AI provider. Every request is then checked, routed and recorded."))) : null;
+    shell(h("div", {}, steps,
+      h("div", { class: "grid g4" }, stat(o.agents.active, "active agents", "good"), stat(o.pending, "waiting for approval", o.pending ? "warn" : ""), stat(o.today.allowed, "AI requests allowed today"), stat(o.today.refused, "refused today", o.today.refused ? "bad" : "")),
+      h("h2", { class: "mt", text: "Where your data can go" }), h("p", { class: "muted small", text: "Each provider may only receive data up to its level. Anything higher is sent to a provider that may receive it, or refused." }), map,
+      o.sovereignty.outside.some((p) => p.maxLevel >= 2) ? h("p", { class: "small muted mt" }, "Level 2 data may go outside Nigeria under NITDA authorisation: ", o.sovereignty.outside.filter((p) => p.maxLevel >= 2).map((p) => `${p.name} (${p.authorisationRef})`).join(", ")) : null,
+      h("div", { class: "grid g2 mt" },
+        h("div", { class: "card" }, h("h2", { text: "Latest decisions" }), h("p", { class: "sub", text: `${o.receipts} signed receipts so far.` }), recent),
+        h("div", { class: "card" }, h("h2", { text: "Protection" }), h("dl", { class: "kv" },
+          h("dt", { text: "Receipts" }), h("dd", { text: "Signed, linked, cannot be edited" }),
+          h("dt", { text: "Prompts kept" }), h("dd", { text: { none: "Nothing", hash: "Fingerprints only", redacted: "Copies with personal details hidden, sealed" }[o.sovereignty.logging] }),
+          h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
+          h("dt", { text: "Lucent Shield" }), h("dd", { text: o.shield.connected ? `Reporting to ${o.shield.target}` : "Not connected" }),
+          h("dt", { text: "Paused agents" }), h("dd", { text: String(o.agents.paused) }), h("dt", { text: "Revoked agents" }), h("dd", { text: String(o.agents.revoked) }))))), "Overview", "Every AI request and agent action in your organisation, checked against your rules.");
+  }
+
+  // ---------- agents ----------
+  async function agentsView() {
+    const d = await api("/api/agents");
+    const list = d.agents.length ? h("div", { class: "rows" }, d.agents.map((a) => h("div", { class: "row click", onclick: () => openAgent(a.id) }, lvl(a.level),
+      h("div", { class: "grow" }, h("div", { class: "t", text: a.name }), h("div", { class: "m", text: `${a.ownerName}${a.department ? ", " + a.department : ""} · key …${a.keyHint || "none"} · ${a.lastUsedAt ? "used " + when(a.lastUsedAt) : "not used yet"}` })), statusPill(a.status))))
+      : h("div", { class: "empty" }, h("b", { text: "No agents yet." }), "Every AI agent or app gets its own name, responsible person, data level and key.");
+    shell(list, "Agents", "Every AI agent has a name, a responsible person, a data level and its own key. Only what you allow is possible.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: () => newAgent(d.people) }, "Register an agent") : null);
+  }
+  function newAgent(people) {
+    const f = submitter(h("form", { class: "f" },
+      field("Name", input("name", { required: true, placeholder: "Loan Assistant" })),
+      h("div", { class: "two" }, field("Responsible person", select("ownerId", people.map((p) => [p.id, p.name]), ME.id)), field("Department", input("department", { placeholder: "Credit" }))),
+      field("What it is for", input("purpose", { placeholder: "Summarises loan applications for officers" })),
+      field("Data level", select("level", Object.entries(LEVELS), 1), "The highest level of data this agent works with. Level 3 and 4 never leave Nigeria."),
+      field("If a request contains a BVN, NIN, account or card number", select("sensitive", [["block", "Keep it in Nigeria: use a local model or refuse"], ["redact", "Hide those details, then allow lower-level providers"]], "block")),
+      field("Requests per day", input("dailyLimit", { type: "number", min: 1, value: 1000 })),
+      h("button", { class: "btn", type: "submit" }, "Register")), async (b) => {
+      const r = await api("/api/agents", { method: "POST", body: { ...b, level: Number(b.level), dailyLimit: Number(b.dailyLimit) } });
+      dr.box.replaceChildren(h("h2", { text: `${r.agent.name} is registered` }), h("p", { class: "muted mt", text: "Give this key to the app or agent. It is shown only once." }), copyBox("Agent key", r.key, "Use it as the API key, with the address of this ObeyMe."),
+        h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: () => { dr.close(); openAgent(r.agent.id); } }, "Set what it may do"), h("button", { class: "btn ghost", type: "button", onclick: () => { dr.close(); render(); } }, "Done")));
+    });
+    const dr = drawer(h("h2", { text: "Register an agent" }), h("div", { class: "mt" }, f));
+  }
+  async function openAgent(id) {
+    const d = await api(`/api/agents/${id}`), a = d.agent;
+    const act = (path, ask) => async () => { if (ask && !confirm(ask)) return; try { await api(`/api/agents/${id}/${path}`, { method: "POST", body: {} }); toast("Done."); dr.close(); openAgent(id); render(); } catch (e) { toast(e.message, true); } };
+    const canStop = CAN.manage || a.ownerId === ME.id;
+    const buttons = a.status === "revoked" ? null : h("div", { class: "btns" },
+      a.status === "active" && canStop ? h("button", { class: "btn ghost small", type: "button", onclick: act("pause") }, "Pause") : null,
+      a.status === "paused" && CAN.manage ? h("button", { class: "btn small", type: "button", onclick: act("resume") }, "Resume") : null,
+      CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!confirm("Give this agent a new key? The old key stops working at once.")) return; const r = await api(`/api/agents/${id}/rekey`, { method: "POST", body: {} }); dr.box.append(copyBox("New key", r.key, "Shown only once.")); } }, "New key") : null,
+      canStop ? h("button", { class: "btn danger small", type: "button", onclick: act("revoke", `Revoke ${a.name}? Its key stops working at once, its delegations end and its waiting actions are cancelled. This cannot be undone.`) }, "Revoke") : null);
+    const modes = [["allow", "Allowed alone"], ["approve", "One person approves"], ["approve2", "Two people approve"], ["deny", "Never"], ["remove", "Not given"]];
+    const rows = d.tools.map((t) => {
+      const g = d.grants.find((x) => x.toolId === t.id);
+      const mode = select("mode", modes, g ? g.mode : "remove"), auto = input("autoLimit", { type: "number", min: 0, value: g?.autoLimit ?? "", placeholder: "no limit" }), one = input("oneLimit", { type: "number", min: 0, value: g?.oneLimit ?? "", placeholder: "no limit" });
+      const save = h("button", { class: "btn small", type: "button", onclick: async () => { try { await api(`/api/agents/${id}/grants`, { method: "PUT", body: { toolId: t.id, mode: mode.value, autoLimit: auto.value, oneLimit: one.value } }); toast(`Saved ${t.name}.`); } catch (e) { toast(e.message, true); } } }, "Save");
+      return h("tr", {}, h("td", {}, h("b", { text: t.name }), t.money ? h("div", { class: "small muted", text: "moves money" }) : null), h("td", {}, CAN.manage && a.status !== "revoked" ? mode : (modes.find((m) => m[0] === (g ? g.mode : "remove")) || [])[1]),
+        h("td", {}, t.money ? (CAN.manage && a.status !== "revoked" ? h("div", { class: "f" }, field("Alone up to ₦", auto), field("One approver up to ₦", one)) : g ? `alone up to ${naira(g.autoLimit)}, one approver up to ${naira(g.oneLimit)}` : "") : ""), h("td", {}, CAN.manage && a.status !== "revoked" ? save : null));
+    });
+    const dr = drawer(h("div", { class: "btns" }, lvl(a.level), statusPill(a.status)), h("h2", { class: "mt", text: a.name }), h("p", { class: "muted", text: a.purpose || "" }),
+      h("dl", { class: "kv mt" }, h("dt", { text: "Responsible person" }), h("dd", { text: a.ownerName }), h("dt", { text: "Department" }), h("dd", { text: a.department || "None" }), h("dt", { text: "Data level" }), h("dd", { text: LEVELS[a.level] }),
+        h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "redact" ? "Hidden before going to lower-level providers" : "Kept in Nigeria: local model or refused" }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
+        h("dt", { text: "Requests per day" }), h("dd", { text: String(a.dailyLimit) }), h("dt", { text: "Last used" }), h("dd", { text: a.lastUsedAt ? when(a.lastUsedAt) : "Never" })),
+      h("div", { class: "mt" }, buttons),
+      h("div", { class: "card mt" }, h("h2", { text: "What it may do" }), h("p", { class: "sub", text: "Each tool: allowed alone, with approval, or never. For money, set how much it may move alone and with one approver; above that, two people must approve." }),
+        d.tools.length ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Tool" }), h("th", { text: "Permission" }), h("th", { text: "Limits" }), h("th"))), h("tbody", {}, rows)))
+          : h("p", { class: "muted" }, "No tools yet. ", h("a", { href: "#tools", onclick: () => dr.close(), text: "Add a tool" }), " first.")),
+      d.delegations.length ? h("div", { class: "card mt" }, h("h2", { text: "Delegations" }), h("div", { class: "rows" }, d.delegations.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: `${x.from} → ${x.to}` }), h("div", { class: "m", text: `${x.purpose} · ${x.tools.map((t) => t.tool + ": " + t.mode).join(", ")}` })), x.active ? h("span", { class: "pill green", text: "Active" }) : h("span", { class: "pill gray", text: x.revokedAt ? "Revoked" : "Expired" }))))) : null,
+      d.usage.length ? h("div", { class: "card mt" }, h("h2", { text: "Use, last days" }), h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Day" }), h("th", { text: "Requests" }), h("th", { text: "Tokens" }))), h("tbody", {}, d.usage.map((u) => h("tr", {}, h("td", { text: u.day }), h("td", { class: "num", text: String(u.requests) }), h("td", { class: "num", text: String(u.tokens) })))))) : null,
+      h("p", { class: "mt" }, h("a", { href: "#receipts", onclick: () => { RECEIPT_AGENT = a.id; dr.close(); }, text: "See this agent's receipts" })));
+  }
+
+  // ---------- approvals ----------
+  async function approvalsView() {
+    const [p, all] = await Promise.all([api("/api/actions?status=pending"), api("/api/actions")]);
+    PENDING = p.actions.length;
+    const card = (x) => h("div", { class: "row click", onclick: () => openAction(x.id) }, statusPill(x.status), h("div", { class: "grow" }, h("div", { class: "t", text: `${x.agent} wants to use ${x.tool}${x.amount !== null ? ` for ${naira(x.amount)}` : ""}` }), h("div", { class: "m", text: `${x.status === "pending" ? `${x.approvals.length} of ${x.needed} approvals · responsible: ${x.owner} · ` : ""}${when(x.createdAt)}` })));
+    shell(h("div", {}, p.actions.length ? h("div", { class: "rows" }, p.actions.map(card)) : h("div", { class: "empty" }, h("b", { text: "Nothing is waiting." }), "Actions that need a person appear here, with what the agent wants to do."),
+      h("h2", { class: "mt", text: "Recent actions" }), h("div", { class: "rows mt" }, all.actions.filter((x) => x.status !== "pending").slice(0, 30).map(card))), "Approvals", "Agent actions waiting for a person. The person responsible for an agent cannot approve its actions, and bigger amounts need two people.");
+  }
+  async function openAction(id) {
+    const { action: x } = await api(`/api/actions/${id}`);
+    const decide = (ok) => async () => { const note = ok ? "" : prompt("Why are you rejecting it? (optional)") ?? ""; try { const r = await api(`/api/actions/${id}/${ok ? "approve" : "reject"}`, { method: "POST", body: { note } }); toast(r.action.status === "pending" ? "Approved. One more person must approve." : `Action ${STATUS[r.action.status]?.[1].toLowerCase() || r.action.status}.`); dr.close(); render(); } catch (e) { toast(e.message, true); } };
+    const dr = drawer(statusPill(x.status), h("h2", { class: "mt", text: `${x.agent} → ${x.tool}` }),
+      h("dl", { class: "kv mt" }, h("dt", { text: "Amount" }), h("dd", { text: x.amount !== null ? naira(x.amount) : "None" }), h("dt", { text: "Responsible person" }), h("dd", { text: x.owner }), h("dt", { text: "Approvals" }), h("dd", { text: x.approvals.length ? x.approvals.map((a) => a.name).join(", ") : "None yet" }),
+        h("dt", { text: "Needs" }), h("dd", { text: x.needed ? `${x.needed} ${x.needed === 1 ? "person" : "different people"}` : "Nobody" }), h("dt", { text: "Asked" }), h("dd", { text: new Date(x.createdAt).toLocaleString() }), x.delegation ? [h("dt", { text: "Delegation" }), h("dd", { class: "mono", text: x.delegation })] : null, x.reason ? [h("dt", { text: "Note" }), h("dd", { text: x.reason })] : null),
+      x.input !== undefined ? h("div", { class: "mt" }, h("h3", { text: "What the agent sent" }), h("pre", { class: "json", text: JSON.stringify(x.input, null, 2) })) : null,
+      x.result !== undefined ? h("div", { class: "mt" }, h("h3", { text: "What the tool answered" }), h("pre", { class: "json", text: JSON.stringify(x.result, null, 2) })) : null,
+      x.status === "pending" && CAN.approve ? h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: decide(true) }, "Approve"), h("button", { class: "btn danger", type: "button", onclick: decide(false) }, "Reject")) : null);
+  }
+
+  // ---------- providers ----------
+  async function providersView() {
+    const d = await api("/api/providers");
+    const locText = { on_premises: "On your premises", nigeria: "In Nigeria", outside: "Outside Nigeria" };
+    const list = d.providers.length ? h("div", { class: "rows" }, d.providers.map((p) => h("div", { class: "row" }, lvl(p.maxLevel), h("div", { class: "grow" }, h("div", { class: "t", text: p.name }), h("div", { class: "m", text: `${locText[p.location]} · ${p.baseUrl}${p.authorisationRef ? ` · NITDA ref ${p.authorisationRef}` : ""}${p.lastError ? ` · ${p.lastError}` : ""}` })),
+      p.enabled ? (p.lastError ? h("span", { class: "pill red", text: "Not answering" }) : p.lastOkAt ? h("span", { class: "pill green", text: "Working" }) : h("span", { class: "pill gray", text: "Not checked" })) : h("span", { class: "pill gray", text: "Off" }),
+      CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async (e) => { e.target.disabled = true; const r = await api(`/api/providers/${p.id}/test`, { method: "POST", body: {} }).catch((x) => ({ ok: false, error: x.message })); toast(r.ok ? `${p.name} answered: ${r.models.slice(0, 5).join(", ") || "no models listed"}` : r.error || `It answered ${r.status}.`, !r.ok); render(); } }, "Test") : null,
+      CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async () => { await api(`/api/providers/${p.id}`, { method: "PATCH", body: { enabled: !p.enabled } }); render(); } }, p.enabled ? "Switch off" : "Switch on") : null)))
+      : h("div", { class: "empty" }, h("b", { text: "No AI providers yet." }), "Add a model running on your own servers (for example with Ollama or vLLM), one in a Nigerian data centre, or a provider abroad.");
+    const byId = Object.fromEntries(d.providers.map((p) => [p.id, p]));
+    const aliases = [...new Set(d.models.map((m) => m.alias))];
+    const models = aliases.length ? h("div", { class: "rows" }, aliases.map((al) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: al }), h("div", { class: "m", text: d.models.filter((m) => m.alias === al).map((m) => `${m.priority}. ${byId[m.providerId]?.name} (${m.upstream}, up to L${byId[m.providerId]?.maxLevel})`).join("  then  ") })),
+      CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!confirm(`Remove ${al} from every provider?`)) return; for (const m of d.models.filter((x) => x.alias === al)) await api(`/api/models/${m.id}`, { method: "DELETE" }); render(); } }, "Remove") : null))) : h("div", { class: "empty" }, "No models yet. Add a provider, then the models agents may ask for.");
+    shell(h("div", {}, list, h("div", { class: "top mt" }, h("div", {}, h("h2", { text: "Models agents can use" }), h("p", { text: "Agents ask for a model by its name here. ObeyMe tries the providers in order and skips any that may not receive the request's data level." })), CAN.manage && d.providers.length ? h("button", { class: "btn ghost", type: "button", onclick: () => newModel(d.providers) }, "Add a model") : null), models),
+      "AI providers", "Where your AI models run, and the highest data level each may receive.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: newProvider }, "Add a provider") : null);
+  }
+  function newProvider() {
+    const loc = select("location", [["on_premises", "On our own premises"], ["nigeria", "In a data centre in Nigeria"], ["outside", "Outside Nigeria"]], "on_premises");
+    const level = select("maxLevel", Object.entries(LEVELS), 4);
+    const ref = field("NITDA authorisation reference", input("authorisationRef", { placeholder: "Needed for Level 2 outside Nigeria" }));
+    const sync = () => { ref.hidden = loc.value !== "outside"; if (loc.value === "outside" && Number(level.value) > 2) level.value = "1"; };
+    loc.addEventListener("change", sync); sync();
+    const f = submitter(h("form", { class: "f" }, field("Name", input("name", { required: true, placeholder: "Our GPU server" })), field("Where it processes data", loc), field("Address of its OpenAI-compatible API", input("baseUrl", { required: true, placeholder: "https://ai.internal.example.ng/v1" }), "Ollama, vLLM, LM Studio, OpenAI, Azure OpenAI and most others offer one. End it with /v1."),
+      field("API key", input("apiKey", { type: "password", autocomplete: "off" }), "Sealed on this server and never shown again. Leave empty if it needs none."),
+      field("Highest data level it may receive", level, "Outside Nigeria: Level 1, or Level 2 with NITDA's authorisation."), ref,
+      h("button", { class: "btn", type: "submit" }, "Add provider")), async (b) => { await api("/api/providers", { method: "POST", body: { ...b, maxLevel: Number(b.maxLevel) } }); dr.close(); toast("Provider added."); render(); });
+    const dr = drawer(h("h2", { text: "Add an AI provider" }), h("div", { class: "mt" }, f));
+  }
+  function newModel(ps) {
+    const f = submitter(h("form", { class: "f" }, field("Name agents use", input("alias", { required: true, placeholder: "assistant" }), "Agents send this as the model name."), field("Provider", select("providerId", ps.map((p) => [p.id, `${p.name} (up to L${p.maxLevel})`]))),
+      field("The model's name at that provider", input("upstream", { placeholder: "llama3.1:8b or gpt-4o-mini" })), field("Order", select("priority", [[1, "1: try first"], [2, "2: if the first may not, or fails"], [3, "3"], [4, "4"]], 1)),
+      h("button", { class: "btn", type: "submit" }, "Add model")), async (b) => { await api("/api/models", { method: "POST", body: { ...b, priority: Number(b.priority) } }); dr.close(); toast("Model added."); render(); });
+    const dr = drawer(h("h2", { text: "Add a model" }), h("p", { class: "muted", text: "Add the same name on several providers to give ObeyMe a choice: a provider abroad first for open data, then your own server for anything sensitive." }), h("div", { class: "mt" }, f));
+  }
+
+  // ---------- tools ----------
+  async function toolsView() {
+    const d = await api("/api/tools");
+    shell(d.tools.length ? h("div", { class: "rows" }, d.tools.map((t) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: t.name }), h("div", { class: "m", text: `${t.description || ""}${t.description ? " · " : ""}${t.url}` })), t.money ? h("span", { class: "pill amber", text: "Moves money" }) : null,
+      CAN.manage ? h("button", { class: "btn danger small", type: "button", onclick: async () => { if (!confirm(`Remove ${t.name}? No agent can use it any more.`)) return; await api(`/api/tools/${t.id}`, { method: "DELETE" }); render(); } }, "Remove") : null)))
+      : h("div", { class: "empty" }, h("b", { text: "No tools yet." }), "A tool is something an agent can ask to do: send an email, update a record, start a transfer. ObeyMe calls it for the agent, only when allowed."),
+    "Tools", "Actions agents may ask for. ObeyMe calls the tool itself, signed with the tool's secret, so agents never hold the real credentials.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: newTool }, "Add a tool") : null);
+  }
+  function newTool() {
+    const f = submitter(h("form", { class: "f" }, field("Name", input("name", { required: true, placeholder: "payments.transfer" }), "Lower case, like send_email or payments.transfer. Agents use this name."), field("What it does", input("description", { placeholder: "Starts a bank transfer" })),
+      field("Address ObeyMe calls", input("url", { required: true, placeholder: "https://internal.example.ng/obeyme/transfer" }), "ObeyMe sends a signed POST with what the agent asked for."),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "money", value: "1" }), "It moves money (each request must give an amount in naira, and approval limits apply)"),
+      h("button", { class: "btn", type: "submit" }, "Add tool")), async (b) => {
+      const r = await api("/api/tools", { method: "POST", body: { ...b, money: !!b.money } });
+      dr.box.replaceChildren(h("h2", { text: `${r.tool.name} added` }), copyBox("Tool secret", r.secret, "Shown once."), h("p", { class: "small muted mt", text: "Give it to the tool. It checks X-ObeyMe-Signature (HMAC-SHA256 of the timestamp, a dot, and the body) to refuse anything that did not come through ObeyMe." }), h("button", { class: "btn mt", type: "button", onclick: () => { dr.close(); render(); } }, "Done"));
+    });
+    const dr = drawer(h("h2", { text: "Add a tool" }), h("div", { class: "mt" }, f));
+  }
+
+  // ---------- receipts ----------
+  let RECEIPT_AGENT = "";
+  async function receiptsView() {
+    const filt = select("decision", [["", "All decisions"], ["ALLOW", "Allowed"], ["RESTRICT", "Sent with details hidden"], ["REQUIRE_APPROVAL", "Waiting for a person"], ["DENY", "Refused"], ["RECORD", "Recorded changes"]], "");
+    const box = h("div", { class: "rows" });
+    const load = async () => {
+      const d = await api(`/api/receipts?limit=100${filt.value ? `&decision=${filt.value}` : ""}${RECEIPT_AGENT ? `&agent=${RECEIPT_AGENT}` : ""}`);
+      box.replaceChildren(...(d.receipts.length ? d.receipts.map((r) => h("div", { class: "row click", onclick: () => openReceipt(r.id) }, decisionPill(r.body.decision), r.body.level?.effective ? lvl(r.body.level.effective) : null, h("div", { class: "grow" }, h("div", { class: "t", text: r.body.reason }), h("div", { class: "m", text: `#${r.seq} · ${r.body.kind}${r.body.agent ? ` · ${r.body.agent.name}` : ""}${r.body.route ? ` · ${r.body.route.provider}, ${r.body.route.location}` : ""} · ${when(r.body.at)}` }))))
+        : [h("div", { class: "empty", text: "No receipts match." })]));
+    };
+    filt.addEventListener("change", load);
+    const tools = CAN.audit ? h("div", { class: "btns" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { const v = await api("/api/receipts/verify"); toast(v.ok ? `All ${v.count} receipts are intact and signed.` : v.problem, !v.ok); } }, "Check every receipt"), h("a", { class: "btn ghost", href: "/api/receipts/export" }, "Export for auditors")) : null;
+    shell(h("div", {}, h("div", { class: "btns" }, filt, RECEIPT_AGENT ? h("button", { class: "btn ghost small", type: "button", onclick: () => { RECEIPT_AGENT = ""; render(); } }, "Show all agents") : null), h("div", { class: "mt" }, box),
+      h("p", { class: "small muted mt", text: "Each receipt includes the one before it and is signed with this installation's key (published at /.well-known/obeyme-receipt-key). An auditor can check an export on their own computer with scripts/verify-receipts.mjs. A receipt proves the record was not changed; it records what ObeyMe saw and decided." })),
+    "Sovereignty Receipts", "A signed record of every decision: who acted, on whose authority, at which data level, where the data went, and why.", tools);
+    load();
+  }
+  async function openReceipt(id) {
+    const d = await api(`/api/receipts/${id}`), b = d.receipt.body;
+    drawer(decisionPill(b.decision), h("h2", { class: "mt", text: b.reason }),
+      h("dl", { class: "kv mt" }, h("dt", { text: "Receipt" }), h("dd", { class: "mono", text: `${b.id} (#${b.seq})` }), h("dt", { text: "When" }), h("dd", { text: new Date(b.at).toLocaleString() }), h("dt", { text: "What" }), h("dd", { text: b.kind }), h("dt", { text: "Rule" }), h("dd", { text: b.policy || "" }),
+        b.agent ? [h("dt", { text: "Agent" }), h("dd", { text: `${b.agent.name}${b.agent.owner ? `, responsible: ${b.agent.owner}` : ""}` })] : null,
+        b.authority ? [h("dt", { text: "Authority" }), h("dd", { text: b.authority.join(" → ") })] : null,
+        b.actor ? [h("dt", { text: "Person" }), h("dd", { text: b.actor.email })] : null,
+        b.level ? [h("dt", { text: "Data level" }), h("dd", { text: `agent L${b.level.declared ?? "?"}, content L${b.level.detected ?? "?"}, used L${b.level.effective ?? "?"}` })] : null,
+        b.route ? [h("dt", { text: "Processed by" }), h("dd", { text: `${b.route.provider} (${b.route.location}), model ${b.route.model}` })] : null,
+        b.sensitive?.length ? [h("dt", { text: "Personal details found" }), h("dd", { text: b.sensitive.map((s) => `${s.count} ${s.type}`).join(", ") + (b.redacted ? " (hidden before sending)" : "") })] : null,
+        b.action?.tool ? [h("dt", { text: "Action" }), h("dd", { text: `${b.action.tool}${b.action.amount != null ? ` for ${naira(b.action.amount)}` : ""}` })] : null,
+        b.promptHash ? [h("dt", { text: "Prompt fingerprint" }), h("dd", { class: "mono", text: b.promptHash })] : null,
+        h("dt", { text: "Signature" }), h("dd", { class: "mono", text: `${d.receipt.signature.slice(0, 32)}… (key ${b.key})` })),
+      d.stored ? h("div", { class: "mt" }, h("h3", { text: "Stored copy, personal details hidden" }), h("pre", { class: "json", text: `${d.stored.prompt}\n\n---\n\n${d.stored.answer}` })) : null,
+      h("details", { class: "mt" }, h("summary", { text: "The full receipt" }), h("pre", { class: "json", text: JSON.stringify(d.receipt, null, 2) })));
+  }
+
+  // ---------- settings ----------
+  async function settingsView() {
+    const s = await api("/api/settings");
+    const logging = select("logging", [["hash", "Fingerprints only (recommended)"], ["redacted", "A sealed copy with personal details hidden"], ["none", "Nothing"]], s.logging);
+    const deleg = select("delegation", [["1", "Agents may pass on narrower authority"], ["0", "Off"]], s.delegation ? "1" : "0");
+    const members = CAN.members ? await api("/api/members") : null;
+    const inviteForm = members ? submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Name", input("name", { required: true })), field("Work email", input("email", { type: "email", required: true }))),
+      field("Role", select("role", Object.entries(members.roles).filter(([r]) => r !== "owner" || ME.role === "owner").map(([r, t]) => [r, `${r[0].toUpperCase()}${r.slice(1)}: ${t}`]), "approver")),
+      h("button", { class: "btn", type: "submit" }, "Create invitation link")), async (b) => {
+      const r = await api("/api/members/invite", { method: "POST", body: b });
+      inviteOut.replaceChildren(copyBox("Invitation link", location.origin + r.link, r.note));
+    }) : null;
+    const inviteOut = h("div", { class: "mt" });
+    shell(h("div", {},
+      CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
+        h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1" } }); toast("Saved."); } }, "Save")))) : null,
+      members ? h("div", { class: "card" }, h("h2", { text: "People" }), h("p", { class: "sub", text: "Everyone signs in with two-step login." }),
+        h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Name" }), h("th", { text: "Role" }), h("th", { text: "Two-step" }), h("th", { text: "Last sign-in" }), h("th"))),
+          h("tbody", {}, members.members.map((m) => h("tr", {}, h("td", {}, h("b", { text: m.name }), h("div", { class: "small muted", text: m.email })), h("td", { text: m.role }), h("td", { text: m.twoStep ? "On" : "Not yet" }), h("td", { text: m.lastLoginAt ? when(m.lastLoginAt) : "Never" }),
+            h("td", {}, m.id !== ME.id ? h("button", { class: `btn small ${m.disabled ? "" : "danger"}`, type: "button", onclick: async () => { try { await api(`/api/members/${m.id}`, { method: "PATCH", body: { disabled: !m.disabled } }); render(); } catch (e) { toast(e.message, true); } } }, m.disabled ? "Restore access" : "Remove access") : null)))))),
+        members.invites.length ? h("p", { class: "small muted mt", text: `Waiting to join: ${members.invites.map((i) => `${i.email} (${i.role})`).join(", ")}` }) : null,
+        h("h3", { class: "mt", text: "Invite someone" }), h("div", { class: "mt" }, inviteForm), inviteOut) : null,
+      h("div", { class: "card" }, h("h2", { text: "Connected products" }), h("dl", { class: "kv" }, h("dt", { text: "Lucent Shield" }), h("dd", { text: s.shield.connected ? `Security events go to ${s.shield.target}, where Detective opens incidents for key guessing and probing.` : "Not connected. Set LUCENT_SHIELD_URL and LUCENT_SHIELD_APP_KEY to send security events to Lucent Shield." }),
+        h("dt", { text: "Master key" }), h("dd", { text: s.keyFromEnv ? "Set by your operators (OBEYME_DATA_KEY)." : "A file on this server. Setting OBEYME_DATA_KEY keeps it apart from the data." }))),
+      h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}. Two-step login is on.` }), h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out"))),
+    "Settings", "People, what is kept, and connected products.");
+  }
+
+  // ---------- routing ----------
+  const VIEWS = { overview, agents: agentsView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, settings: settingsView };
+  async function render() {
+    try {
+      if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; }
+      await VIEWS[VIEW]();
+    } catch (e) { if (ME) toast(e.message, true); }
+  }
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (VIEWS[v]) { VIEW = v; render(); window.scrollTo(0, 0); } });
+
+  async function boot() {
+    const inv = location.hash.match(/^#invite=([A-Za-z0-9_-]+)$/);
+    const s = await api("/api/state");
+    if (s.setup) return setupPage();
+    if (!s.user) return inv ? invitePage(inv[1]) : loginPage();
+    if (s.twoStepNeeded) return twoStepPage();
+    const me = await api("/api/me");
+    ME = me.user; CAN = me.can;
+    const v = location.hash.slice(1);
+    VIEW = VIEWS[v] ? v : "overview";
+    render();
+  }
+  boot();
+})();

@@ -1,1 +1,118 @@
 # ObeyMe
+
+**Sovereign AI control for Nigerian organisations. A Bash Lucent product.**
+
+Your Infrastructure. Your Data. Your AI. Your Control.
+
+ObeyMe is the one door every AI request and every AI agent in an organisation goes through. Each agent gets a name, a responsible person, a data level and its own key. ObeyMe decides where each request may go under Nigeria's data rules, what each agent may do, which actions need a person to approve, and it can pause, revoke or stop everything at once. Every decision gets a signed **Sovereignty Receipt** an auditor can check on their own computer.
+
+It runs inside the organisation: on its own servers, in a Nigerian data centre, or on Bash Cloud. Nothing in it calls a service outside unless an administrator adds one, and the dashboard shows exactly where data can go.
+
+## Why it exists
+
+Nigerian banks, agencies and companies want to use AI, but:
+
+- NITDA's National Digital Cloud Policy (August 2026) sorts government data into four levels. Level 3 must be stored in Nigeria and Level 4 must be hosted and processed in Nigeria. Sending sovereign data abroad for processing needs NITDA's authorisation.
+- The CBN requires payment transaction data generated in Nigeria to stay in Nigeria from 1 January 2027.
+- AI agents are starting to act, not just answer: send emails, update records, move money. Someone must decide what each one may do, and be able to stop it.
+
+The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
+
+## What works today (version 0.1)
+
+| | Status |
+|---|---|
+| Unified AI API, OpenAI-compatible (`/v1/models`, `/v1/chat/completions`) | Working |
+| AI providers with a location (on premises, in Nigeria, outside Nigeria) and the highest data level each may receive | Working |
+| Rules enforced when saving: outside Nigeria at most Level 2, and Level 2 only with a NITDA authorisation reference | Working |
+| Routing by data level, with fallback that never goes to a provider not allowed to receive the data (fails closed) | Working |
+| Detection of BVN, NIN, Nigerian phone numbers, NUBAN account numbers, card numbers and email addresses; they raise a request to Level 3 | Working (pattern-based) |
+| Per agent: refuse, or hide those details before sending to a lower-level provider | Working |
+| Agents: name, responsible person, department, purpose, data level, own key (shown once, stored as a hash), allowed models, daily limit | Working |
+| Tools agents may ask to use, called by ObeyMe with a signed request (agents never hold the tool's credentials) | Working |
+| Permissions per agent and tool: allowed, one approver, two approvers, never; naira limits for tools that move money | Working |
+| Maker-checker: the person responsible for an agent cannot approve its actions; two approvals come from two different people; the rules are checked again just before running | Working |
+| Delegation between agents: time-limited, purpose-bound, at most two hops, can only narrow, ends when the delegator is paused or revoked | Working |
+| Pause, resume, revoke (permanent: key destroyed, delegations ended, waiting actions cancelled), new key | Working |
+| Kill switch: one tap stops every AI request and every action, including ones already approved | Working |
+| Sovereignty Receipts: append-only, linked by hash, signed with Ed25519, public key published, offline verifier | Working |
+| Prompts: keep nothing, keyed fingerprints (default), or a sealed copy with personal details hidden | Working |
+| Dashboard for phone and desktop; people with roles (owner, admin, approver, auditor, viewer); two-step login required for everyone | Working |
+| Reports to Lucent Shield (unknown keys, refused actions, provider failures), where Detective opens incidents | Working, tested against a real Lucent Shield |
+| Runs on Bash Cloud as it is (Node.js 22, its port, its persistent disk) | Working |
+| Streaming answers, embeddings, image and audio models | Planned |
+| Sovereign AI Readiness Check (who in the organisation uses outside AI tools) | Planned |
+| Infrastructure registry, data source catalogue, private AI applications with document search | Planned (see the blueprint) |
+| Hardware key storage (HSM), government-controlled keys for Level 4, offline signed update packages | Planned |
+| Several organisations on one installation | Not planned for now: each organisation runs its own |
+
+Tested with stand-in AI providers that follow the OpenAI API format, not yet with a real bank or agency. Detection of identifiers is one layer of protection, not a guarantee; the data level an administrator gives each agent is the main control.
+
+## Run it
+
+Needs Node.js 22.13 or newer. There are no packages to install.
+
+```bash
+npm start
+# ObeyMe v0.1.0 on http://localhost:4700
+#   No owner yet. Open the dashboard and use this one-time setup code: ...
+```
+
+Open the dashboard, enter the setup code, create the owner account and turn on two-step login. Then:
+
+1. **AI providers**: add a model server (Ollama, vLLM and most providers offer an OpenAI-compatible API), say where it processes data and the highest level it may receive.
+2. **Models**: give each model the name agents will use. Add the same name on several providers to let ObeyMe choose by data level.
+3. **Agents**: register each agent and copy its key.
+4. **Tools** (optional): add the actions agents may ask for, and set each agent's permissions.
+
+Then point the app at ObeyMe instead of the AI provider:
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="https://ai.yourbank.ng/v1", api_key=os.environ["OBEYME_AGENT_KEY"])
+answer = client.chat.completions.create(model="assistant", messages=[{"role": "user", "content": "Summarise this policy"}])
+```
+
+An agent asks to act like this:
+
+```bash
+curl https://ai.yourbank.ng/v1/actions -H "Authorization: Bearer $OBEYME_AGENT_KEY" \
+  -H "content-type: application/json" \
+  -d '{"tool": "payments.transfer", "amount": 2500000, "input": {"to": "0123456789", "narration": "Supplier"}}'
+# 200 done, 202 waiting for approval (poll GET /v1/actions/<id>), or 403 refused
+```
+
+See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a call came from ObeyMe.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `PORT` | Port (default 4700) |
+| `OBEYME_HOST` | Address to listen on; `127.0.0.1` behind a proxy on the same server |
+| `OBEYME_DATA_DIR` | Database and key files (default `./data`, or Bash Cloud's disk) |
+| `OBEYME_DATA_KEY` | Master key, 32 random bytes in base64 (`openssl rand -base64 32`). Recommended: keeps the key apart from the data |
+| `OBEYME_RECEIPT_KEY` | Optional Ed25519 private key (PEM) for signing receipts; else a file in the data directory |
+| `OBEYME_SETUP_CODE` | Optional fixed setup code for the first owner; else one is printed at start |
+| `OBEYME_PUBLIC_URL` | Public address (https sets Secure cookies and HSTS) |
+| `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
+| `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
+| `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
+
+## On Bash Cloud
+
+Add the repository as a service. Bash Cloud recognises it (Node.js 22, `npm start`), gives it its port, and puts it behind Lucent Shield's protection. Give the service a disk: ObeyMe stores its database and keys there, so they survive redeploys. Set `TRUST_PROXY=1` and `OBEYME_DATA_KEY`.
+
+## With Lucent Shield
+
+In Lucent Shield, add ObeyMe as an asset, open its card, choose "Connect your app" and make a key. Set `LUCENT_SHIELD_URL` and `LUCENT_SHIELD_APP_KEY` where ObeyMe runs. Lucent Shield then receives counts of unknown agent keys, refused actions and provider failures (never prompts, answers, keys or tool inputs), and its Detective opens incidents for key guessing and probing.
+
+## Tests
+
+```bash
+npm test
+```
+
+The end-to-end test runs a real ObeyMe with a stand-in local model, a stand-in foreign model and a stand-in payment tool, and checks every rule above, including that refused data never reaches the foreign provider and that a tampered receipt export fails the offline check. With Lucent Shield's code next to this repository and `tsx` installed, it also checks that key guessing becomes a Lucent Shield incident.
+
+More: [docs/BLUEPRINT.md](docs/BLUEPRINT.md) (positioning and roadmap), [docs/SECURITY.md](docs/SECURITY.md) (what protects what, and the limits).

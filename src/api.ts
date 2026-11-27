@@ -1,0 +1,318 @@
+/**
+ * The dashboard's API (/api/...), for people signed in with a session.
+ * Every change a person makes is recorded as a receipt with who made it.
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { db, now, setting, setSetting } from "./db.ts";
+import { open, masterFromEnv, receiptKeyId } from "./crypto.ts";
+import { HttpError, json, readJson, clientIp, cookies, sameSite, sessionCookie, limiter, clean } from "./http.ts";
+import * as auth from "./auth.ts";
+import * as reg from "./registry.ts";
+import { issue, list as listReceipts, get as getReceipt, verifyChain, exportAll } from "./receipts.ts";
+import { actionsList, action, decide, delegations, revokeDelegation, killed } from "./actions.ts";
+import * as shield from "./shield.ts";
+
+const loginLimit = limiter(10, 15 * 60_000);
+const anyLimit = limiter(600, 60_000);
+
+type Who = { user: auth.User; twoStep: boolean; tokenHash: string; ip: string };
+const actor = (w: Who) => ({ id: w.user.id, email: w.user.email });
+function need(w: Who, p: auth.Perm) { if (!auth.can(w.user.role, p)) throw new HttpError(403, "Your role does not allow this.", "forbidden"); }
+function record(w: Who, kind: string, reason: string, detail: Record<string, unknown> = {}, agent?: reg.Agent) {
+  issue({ kind, decision: "RECORD", reason, policy: "administration", actor: actor(w), agent: agent ? { id: agent.id, name: agent.name, owner: agent.ownerName } : null, detail });
+}
+const agentOr404 = (aid: string) => { const a = reg.agent(aid); if (!a) throw new HttpError(404, "No such agent.", "not_found"); return a; };
+
+function overview() {
+  const ags = reg.agents();
+  const day = now().slice(0, 10);
+  const r = db.prepare("SELECT decision, COUNT(*) AS n FROM receipts WHERE at >= ? GROUP BY decision").all(day) as any[];
+  const byDecision = Object.fromEntries(r.map((x) => [x.decision, x.n]));
+  const ps = reg.providers();
+  return {
+    agents: { active: ags.filter((a) => a.status === "active").length, paused: ags.filter((a) => a.status === "paused").length, revoked: ags.filter((a) => a.status === "revoked").length },
+    pending: (db.prepare("SELECT COUNT(*) AS n FROM actions WHERE status = 'pending' AND expires_at > ?").get(now()) as any).n,
+    today: { allowed: (byDecision.ALLOW ?? 0) + (byDecision.RESTRICT ?? 0), refused: byDecision.DENY ?? 0, held: byDecision.REQUIRE_APPROVAL ?? 0, hidden: byDecision.RESTRICT ?? 0 },
+    providers: ps.map((p) => ({ id: p.id, name: p.name, location: p.location, locationText: reg.LOCATION_TEXT[p.location], maxLevel: p.maxLevel, enabled: p.enabled, healthy: !!p.lastOkAt && !p.lastError, lastError: p.lastError })),
+    sovereignty: {
+      level34: ps.filter((p) => p.enabled && p.maxLevel >= 3).map((p) => p.name),
+      outside: ps.filter((p) => p.enabled && p.location === "outside").map((p) => ({ name: p.name, maxLevel: p.maxLevel, authorisationRef: p.authorisationRef })),
+      keyFromEnv: masterFromEnv(), logging: setting("logging", "hash"),
+    },
+    kill: killed(),
+    receipts: (db.prepare("SELECT COUNT(*) AS n FROM receipts").get() as any).n,
+    shield: { connected: shield.connected(), target: shield.target() },
+    recent: listReceipts({ limit: 8 }).map((x) => ({ id: x.id, at: x.body.at, kind: x.body.kind, decision: x.body.decision, reason: x.body.reason, agent: x.body.agent?.name ?? null })),
+  };
+}
+
+export async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, method: string): Promise<boolean> {
+  if (!path.startsWith("/api/")) return false;
+  const ip = clientIp(req);
+  try {
+    if (!anyLimit(ip)) throw new HttpError(429, "Too many requests. Wait a minute.", "rate_limited");
+    if (method !== "GET" && !sameSite(req)) throw new HttpError(403, "Blocked: this request did not come from this site.", "cross_site");
+
+    // ---------- without a session ----------
+    if (method === "GET" && path === "/api/state") {
+      const s = auth.session(cookies(req).om_session);
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT }), true;
+    }
+    if (method === "POST" && path === "/api/setup") {
+      if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      const u = auth.createOwner(String(b.code ?? ""), String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
+      issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe installation as its first owner.`, policy: "administration", actor: { id: u.id, email: u.email } });
+      const t = auth.startSession(u.id, ip, false);
+      return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
+    }
+    if (method === "POST" && path === "/api/login") {
+      const b = await readJson(req);
+      const email = clean(b.email, 254).toLowerCase();
+      if (!loginLimit(`ip:${ip}`) || !loginLimit(`email:${email}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
+      try {
+        const r = auth.login(email, String(b.password ?? ""), String(b.code ?? ""), ip);
+        if (r.twoStep) shield.loginOk(ip, email);
+        return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: !r.twoStep }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
+      } catch (e) {
+        if (e instanceof HttpError && e.code !== "code_needed") shield.loginFailed(ip, email);
+        throw e;
+      }
+    }
+    if (method === "POST" && path === "/api/invite/accept") {
+      if (!loginLimit(`invite:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      const r = auth.acceptInvite(String(b.token ?? ""), String(b.password ?? ""), ip);
+      issue({ kind: "admin.member-joined", decision: "RECORD", reason: `${r.user.name} accepted an invitation as ${r.user.role}.`, policy: "administration", actor: { id: r.user.id, email: r.user.email } });
+      return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
+    }
+
+    // ---------- signed in ----------
+    const s = auth.session(cookies(req).om_session);
+    if (!s) throw new HttpError(401, "Please sign in.", "signed_out");
+    const w: Who = { ...s, ip };
+    if (method === "POST" && path === "/api/logout") return auth.endSession(s.tokenHash), json(res, 200, { ok: true }, { "Set-Cookie": sessionCookie("", 0) }), true;
+    if (method === "POST" && path === "/api/2fa/start") return json(res, 200, auth.startTwoStep(w.user)), true;
+    if (method === "POST" && path === "/api/2fa/confirm") {
+      const codes = auth.confirmTwoStep(w.user, String((await readJson(req)).code ?? ""), s.tokenHash);
+      record(w, "admin.two-step", `${w.user.name} turned on two-step login.`);
+      return json(res, 200, { recoveryCodes: codes }), true;
+    }
+    if (!s.twoStep) throw new HttpError(403, "Set up two-step login first.", "two_step_required");
+
+    if (method === "GET" && path === "/api/me") return json(res, 200, { user: reg.publicUser(w.user), can: Object.fromEntries((["view", "approve", "audit", "manage", "members"] as auth.Perm[]).map((p) => [p, auth.can(w.user.role, p)])) }), true;
+    if (method === "GET" && path === "/api/overview") return json(res, 200, overview()), true;
+
+    // ---------- providers and models ----------
+    if (path === "/api/providers" && method === "GET") return json(res, 200, { providers: reg.providers(), models: reg.models(), levels: reg.LEVEL_TEXT, locations: reg.LOCATION_TEXT }), true;
+    if (path === "/api/providers" && method === "POST") {
+      need(w, "manage");
+      const p = reg.saveProvider(await readJson(req));
+      record(w, "admin.provider-added", `Added AI provider ${p.name} (${reg.LOCATION_TEXT[p.location]}, up to Level ${p.maxLevel}).`, { provider: p.id, location: p.location, maxLevel: p.maxLevel, authorisationRef: p.authorisationRef });
+      return json(res, 201, { provider: p }), true;
+    }
+    const pm = path.match(/^\/api\/providers\/(prv_[0-9a-f]{20})(\/test)?$/);
+    if (pm) {
+      const p = reg.provider(pm[1]);
+      if (!p) throw new HttpError(404, "No such provider.", "not_found");
+      need(w, "manage");
+      if (method === "PATCH" && !pm[2]) {
+        const n = reg.saveProvider(await readJson(req), p);
+        record(w, "admin.provider-changed", `Changed AI provider ${n.name} (${reg.LOCATION_TEXT[n.location]}, up to Level ${n.maxLevel}${n.enabled ? "" : ", switched off"}).`, { provider: n.id, location: n.location, maxLevel: n.maxLevel, enabled: n.enabled });
+        return json(res, 200, { provider: n }), true;
+      }
+      if (method === "POST" && pm[2]) {
+        const key = reg.providerKey(p.id);
+        try {
+          const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, redirect: "manual", signal: AbortSignal.timeout(15_000) });
+          const body: any = await r.json().catch(() => null);
+          reg.providerHealth(p.id, r.ok, r.ok ? "" : `answered ${r.status}`);
+          return json(res, 200, { ok: r.ok, status: r.status, models: Array.isArray(body?.data) ? body.data.map((m: any) => String(m.id)).slice(0, 100) : [] }), true;
+        } catch (e) {
+          reg.providerHealth(p.id, false, (e as Error).message);
+          return json(res, 200, { ok: false, error: `Could not reach ${p.baseUrl}: ${(e as Error).message}` }), true;
+        }
+      }
+    }
+    if (path === "/api/models" && method === "POST") {
+      need(w, "manage");
+      const m = reg.addModel(await readJson(req));
+      record(w, "admin.model-added", `Made ${m.upstream} available as "${m.alias}".`, { model: m.id, provider: m.providerId });
+      return json(res, 201, { model: m }), true;
+    }
+    const mm = path.match(/^\/api\/models\/(mdl_[0-9a-f]{20})$/);
+    if (mm && method === "DELETE") {
+      need(w, "manage");
+      if (!reg.removeModel(mm[1])) throw new HttpError(404, "No such model.", "not_found");
+      record(w, "admin.model-removed", `Removed model ${mm[1]}.`);
+      return json(res, 200, { ok: true }), true;
+    }
+
+    // ---------- agents ----------
+    if (path === "/api/agents" && method === "GET") return json(res, 200, { agents: reg.agents(), people: auth.users().filter((u) => !u.disabled).map((u) => ({ id: u.id, name: u.name })) }), true;
+    if (path === "/api/agents" && method === "POST") {
+      need(w, "manage");
+      const { agent, key } = reg.createAgent(await readJson(req));
+      record(w, "agent.registered", `Registered agent ${agent.name}, responsible person ${agent.ownerName}, Level ${agent.level}.`, { level: agent.level, department: agent.department }, agent);
+      return json(res, 201, { agent, key, note: "Copy this key now. It is shown only once." }), true;
+    }
+    const ag = path.match(/^\/api\/agents\/(agt_[0-9a-f]{20})(?:\/(pause|resume|revoke|rekey|grants))?$/);
+    if (ag) {
+      const a = agentOr404(ag[1]);
+      const sub = ag[2];
+      if (method === "GET" && !sub) {
+        const usage = db.prepare("SELECT day, requests, tokens FROM usage WHERE agent_id = ? ORDER BY day DESC LIMIT 14").all(a.id);
+        return json(res, 200, { agent: a, grants: reg.grants(a.id), tools: reg.tools(), usage, delegations: delegations().filter((d) => d.from === a.name || d.to === a.name) }), true;
+      }
+      if (method === "PATCH" && !sub) {
+        need(w, "manage");
+        const n = reg.updateAgent(a, await readJson(req));
+        record(w, "agent.changed", `Changed agent ${n.name}: Level ${n.level}, responsible person ${n.ownerName}.`, { level: n.level }, n);
+        return json(res, 200, { agent: n }), true;
+      }
+      if (method === "POST" && (sub === "pause" || sub === "resume" || sub === "revoke")) {
+        // The person responsible for an agent may always stop it.
+        if (!(auth.can(w.user.role, "manage") || (a.ownerId === w.user.id && sub !== "resume"))) throw new HttpError(403, "Your role does not allow this.", "forbidden");
+        const n = reg.setAgentStatus(a, sub === "pause" ? "paused" : sub === "resume" ? "active" : "revoked");
+        issue({ kind: `agent.${sub === "pause" ? "paused" : sub === "resume" ? "resumed" : "revoked"}`, decision: "RECORD", reason: `${w.user.name} ${sub === "pause" ? "paused" : sub === "resume" ? "resumed" : "revoked"} ${a.name}.${sub === "revoke" ? " Its key no longer works, its delegations ended, and its waiting actions were cancelled." : ""}`, policy: "lifecycle", actor: actor(w), agent: { id: a.id, name: a.name, owner: a.ownerName } });
+        return json(res, 200, { agent: n }), true;
+      }
+      if (method === "POST" && sub === "rekey") {
+        need(w, "manage");
+        const key = reg.rekeyAgent(a);
+        record(w, "agent.rekeyed", `Gave ${a.name} a new key; the old key stopped working.`, {}, a);
+        return json(res, 200, { key, note: "Copy this key now. It is shown only once." }), true;
+      }
+      if (method === "PUT" && sub === "grants") {
+        need(w, "manage");
+        const b = await readJson(req);
+        const list = reg.setGrant(a, b);
+        const g = list.find((x) => x.toolId === b.toolId);
+        record(w, "agent.permission", g ? `${a.name} on ${g.tool}: ${g.mode}${g.money ? `, alone up to ₦${g.autoLimit ?? "any"}, one approver up to ₦${g.oneLimit ?? "any"}` : ""}.` : `Removed a tool from ${a.name}.`, { tool: b.toolId, mode: b.mode, autoLimit: g?.autoLimit, oneLimit: g?.oneLimit }, a);
+        return json(res, 200, { grants: list }), true;
+      }
+    }
+
+    // ---------- tools ----------
+    if (path === "/api/tools" && method === "GET") return json(res, 200, { tools: reg.tools() }), true;
+    if (path === "/api/tools" && method === "POST") {
+      need(w, "manage");
+      const { tool, secret } = reg.createTool(await readJson(req));
+      record(w, "admin.tool-added", `Added tool ${tool.name}${tool.money ? " (moves money)" : ""}.`, { tool: tool.id, url: tool.url });
+      return json(res, 201, { tool, secret, note: "Give this secret to the tool so it can check that calls come from ObeyMe. It is shown only once." }), true;
+    }
+    const tm = path.match(/^\/api\/tools\/(tol_[0-9a-f]{20})$/);
+    if (tm && method === "DELETE") {
+      need(w, "manage");
+      const t = reg.tool(tm[1]);
+      if (!t || !reg.removeTool(t.id)) throw new HttpError(404, "No such tool.", "not_found");
+      record(w, "admin.tool-removed", `Removed tool ${t.name}; no agent can use it any more.`);
+      return json(res, 200, { ok: true }), true;
+    }
+
+    // ---------- actions and approvals ----------
+    if (path === "/api/actions" && method === "GET") return json(res, 200, { actions: actionsList(url.searchParams.get("status") || undefined) }), true;
+    const ac = path.match(/^\/api\/actions\/(act_[0-9a-f]{20})(?:\/(approve|reject))?$/);
+    if (ac) {
+      if (method === "GET" && !ac[2]) {
+        const v = action(ac[1], auth.can(w.user.role, "approve") || auth.can(w.user.role, "audit"));
+        if (!v) throw new HttpError(404, "No such action.", "not_found");
+        return json(res, 200, { action: v }), true;
+      }
+      if (method === "POST" && ac[2]) {
+        need(w, "approve");
+        const v = await decide(ac[1], w.user, ac[2] === "approve", clean((await readJson(req)).note, 300));
+        return json(res, 200, { action: v }), true;
+      }
+    }
+
+    // ---------- delegations ----------
+    if (path === "/api/delegations" && method === "GET") return json(res, 200, { delegations: delegations() }), true;
+    const dl = path.match(/^\/api\/delegations\/(dlg_[0-9a-f]{20})\/revoke$/);
+    if (dl && method === "POST") {
+      need(w, "manage");
+      if (!revokeDelegation(dl[1], w.user.name)) throw new HttpError(404, "No active delegation with that id.", "not_found");
+      return json(res, 200, { ok: true }), true;
+    }
+
+    // ---------- receipts ----------
+    if (path === "/api/receipts" && method === "GET") {
+      const q = url.searchParams;
+      return json(res, 200, { receipts: listReceipts({ agent: q.get("agent") || undefined, kind: q.get("kind") || undefined, decision: q.get("decision") || undefined, before: Number(q.get("before")) || undefined, limit: Number(q.get("limit")) || 50 }), keyId: receiptKeyId() }), true;
+    }
+    if (path === "/api/receipts/verify" && method === "GET") { need(w, "audit"); return json(res, 200, verifyChain()), true; }
+    if (path === "/api/receipts/export" && method === "GET") {
+      need(w, "audit");
+      record(w, "audit.export", `${w.user.name} exported the receipts.`);
+      const body = JSON.stringify(exportAll(), null, 1);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="obeyme-receipts-${now().slice(0, 10)}.json"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(body);
+      return true;
+    }
+    const rc = path.match(/^\/api\/receipts\/(rcp_[0-9a-f]{20})$/);
+    if (rc && method === "GET") {
+      const r = getReceipt(rc[1]);
+      if (!r) throw new HttpError(404, "No such receipt.", "not_found");
+      let stored: unknown = null;
+      if (auth.can(w.user.role, "audit")) {
+        const p = db.prepare("SELECT sealed FROM prompts WHERE receipt_id = ?").get(r.id) as any;
+        if (p) stored = JSON.parse(open(p.sealed, `prompt:${r.id}`));
+      }
+      return json(res, 200, { receipt: r, stored }), true;
+    }
+
+    // ---------- kill switch and settings ----------
+    if (path === "/api/kill" && method === "POST") {
+      need(w, "manage");
+      const b = await readJson(req);
+      const on = !!b.on, reason = clean(b.reason, 300);
+      if (on && reason.length < 3) throw new HttpError(400, "Say why you are stopping all AI activity.", "reason_needed");
+      setSetting("kill_switch", on ? { on: true, by: w.user.name, at: now(), reason } : { on: false });
+      issue({ kind: on ? "kill.on" : "kill.off", decision: "RECORD", reason: on ? `${w.user.name} stopped all AI activity: ${reason}` : `${w.user.name} allowed AI activity again.`, policy: "kill-switch", actor: actor(w) });
+      return json(res, 200, { kill: killed() }), true;
+    }
+    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() } }), true;
+    if (path === "/api/settings" && method === "PUT") {
+      need(w, "manage");
+      const b = await readJson(req);
+      if (b.logging !== undefined) {
+        if (!["none", "hash", "redacted"].includes(b.logging)) throw new HttpError(400, "Choose what to keep of prompts and answers.", "bad_logging");
+        setSetting("logging", b.logging);
+      }
+      if (b.delegation !== undefined) setSetting("delegation_on", !!b.delegation);
+      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}.`);
+      return json(res, 200, { ok: true }), true;
+    }
+
+    // ---------- members ----------
+    if (path === "/api/members" && method === "GET") { need(w, "members"); return json(res, 200, { members: auth.users().map(reg.publicUser), invites: auth.invites(), roles: auth.ROLE_TEXT }), true; }
+    if (path === "/api/members/invite" && method === "POST") {
+      need(w, "members");
+      const b = await readJson(req);
+      const t = auth.invite(String(b.email ?? ""), String(b.name ?? ""), b.role, w.user);
+      record(w, "admin.invited", `${w.user.name} invited ${clean(b.email, 254)} as ${b.role}.`);
+      return json(res, 201, { link: `/#invite=${t}`, note: "Send this link to the person. It works once, for 72 hours." }), true;
+    }
+    const mb = path.match(/^\/api\/members\/(usr_[0-9a-f]{20})$/);
+    if (mb && method === "PATCH") {
+      need(w, "members");
+      const u = auth.userById(mb[1]);
+      if (!u) throw new HttpError(404, "No such member.", "not_found");
+      const b = await readJson(req);
+      if (u.id === w.user.id) throw new HttpError(400, "You cannot change your own role or access.", "self");
+      if ((u.role === "owner" || b.role === "owner") && w.user.role !== "owner") throw new HttpError(403, "Only an owner can change an owner.", "forbidden");
+      if (b.role !== undefined && !auth.ROLES.includes(b.role)) throw new HttpError(400, "Choose a role.", "bad_role");
+      const owners = auth.users().filter((x) => x.role === "owner" && !x.disabled && x.id !== u.id).length;
+      if (u.role === "owner" && (b.role && b.role !== "owner" || b.disabled) && owners < 1) throw new HttpError(400, "There must always be at least one owner.", "last_owner");
+      if (b.role) db.prepare("UPDATE users SET role = ? WHERE id = ?").run(b.role, u.id);
+      if (b.disabled !== undefined) { db.prepare("UPDATE users SET disabled = ? WHERE id = ?").run(b.disabled ? 1 : 0, u.id); if (b.disabled) auth.endAllSessions(u.id); }
+      record(w, "admin.member-changed", `${w.user.name} changed ${u.name}: ${b.role ? `role ${b.role}` : ""}${b.disabled !== undefined ? (b.disabled ? " access removed" : " access restored") : ""}.`);
+      return json(res, 200, { member: reg.publicUser(auth.userById(u.id)!) }), true;
+    }
+    throw new HttpError(404, "Not found.", "not_found");
+  } catch (e) {
+    if (e instanceof HttpError) return json(res, e.status, { error: e.message, code: e.code }), true;
+    console.error("api:", e);
+    return json(res, 500, { error: "Something went wrong. It was recorded on the server.", code: "internal" }), true;
+  }
+}

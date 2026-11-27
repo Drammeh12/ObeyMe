@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ObeyMe API</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="docs">
+    <div class="brand"><img src="/icon.svg" alt="">ObeyMe API</div>
+    <p class="muted">The unified AI API for agents and apps. It speaks the OpenAI format, so most apps only change their address and key.</p>
+
+    <div class="card mt">
+      <h2>Ask a model</h2>
+      <pre class="json">curl https://YOUR-OBEYME/v1/chat/completions \
+  -H "Authorization: Bearer $OBEYME_AGENT_KEY" -H "content-type: application/json" \
+  -d '{"model": "assistant", "messages": [{"role": "user", "content": "Summarise this policy"}]}'</pre>
+      <p class="small muted">The answer includes <code>obeyme.receipt</code>, the level used, the provider and where it processed the data. A request that may not go anywhere allowed is refused with <code>no_allowed_route</code>, and nothing is sent.</p>
+    </div>
+
+    <div class="card">
+      <h2>Ask to act</h2>
+      <pre class="json">curl https://YOUR-OBEYME/v1/actions \
+  -H "Authorization: Bearer $OBEYME_AGENT_KEY" -H "content-type: application/json" \
+  -d '{"tool": "payments.transfer", "amount": 2500000, "input": {"to": "0123456789"}}'</pre>
+      <p class="small muted">200: done. 202: waiting for a person (check <code>GET /v1/actions/&lt;id&gt;</code>). 403: refused, with the reason.</p>
+    </div>
+
+    <div class="card">
+      <h2>Everything else</h2>
+      <p class="small"><code>GET /v1/models</code>, <code>POST /v1/delegations</code>, <code>DELETE /v1/delegations/&lt;id&gt;</code>, <code>GET /v1/receipts/&lt;id&gt;</code>, and the receipt public key at <code>/.well-known/obeyme-receipt-key</code>. The full reference is in docs/API.md in the repository.</p>
+    </div>
+  </main>
+</body>
+</html>
