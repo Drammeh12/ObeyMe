@@ -3,7 +3,7 @@
 // Nigeria, up to Level 4, so a BVN can be answered without leaving the server.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { startObeyMe, upstream, ready, agentClient } from "./helpers.ts";
+import { startObeyMe, upstream, client, agentClient } from "./helpers.ts";
 
 let model: Awaited<ReturnType<typeof upstream>>;
 let om: Awaited<ReturnType<typeof startObeyMe>>;
@@ -14,8 +14,12 @@ before(async () => {
 after(async () => { om?.stop(); await model?.close(); });
 
 test("the local model is connected by itself and answers Level 3 data in Nigeria", async () => {
-  const { owner, me } = await ready(om, model.url, "nigeria");
+  const owner = client(om.base);
+  await owner.call("/api/setup", "POST", { code: "setup-code-for-tests", email: "owner@kolabank.ng", name: "Owner One", password: "Owner-Long-Password-1" });
+  await owner.twoStep();
+  const me = (await owner.call("/api/me")).data.user;
   const ps = (await owner.call("/api/providers")).data;
+  assert.equal(ps.providers.length, 1, "only the local model");
   const local = ps.providers.find((p: any) => p.name === "Local model (qwen2.5:1.5b)");
   assert.ok(local, "connected at start");
   assert.equal(local.location, "nigeria");
