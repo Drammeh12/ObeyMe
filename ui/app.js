@@ -122,7 +122,7 @@
     root.querySelector(".card input")?.focus();
   }
   const authTabs = (active) => h("div", { class: "auth-tabs", role: "tablist" },
-    [["in", "Sign in", loginPage], ["reg", "Create account", registerPage], ["join", "Join your company", () => joinPage()]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
+    [["in", "Sign in", loginPage], ["join", "Join your company", () => joinPage()]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
   function demoLine() {
     const f = STATE && STATE.installation;
     return f && f.demo ? h("p", { class: "demo-line", role: "note" }, h("span", { class: "dot" }), "Demo workspace: use sample data only.") : null;
@@ -152,7 +152,7 @@
       hosted ? h("p", { class: "forgot" }, "Already have an account? ", linkBtn("Sign in", loginPage)) : null), async (d) => {
       const r = await api("/api/setup", { method: "POST", body: d });
       if (r.companyKeys && r.companyKeys.length) keysPage(r.companyKeys, d.company, twoStepPage); else twoStepPage();
-    }), { lead: hosted ? "Free. Once you are in, you add your company and invite your team." : "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
+    }), { lead: hosted ? "Free. Once you are in, you add your company and invite your team." : "You become its owner. You can invite your colleagues after this." });
   }
   // "Register your company": one company per ObeyMe, so once it is registered this explains the way in.
   function registerPage() {
@@ -164,7 +164,7 @@
       h("ul", { class: "small steps" },
         h("li", { text: c ? `Work at ${c.name}? Sign in, or use "Join your company" with your invitation code or company key.` : 'Invited by the owner? Use "Join your company" with your invitation code.' }),
         h("li", { text: "Each company has its own ObeyMe. This one is already registered." })),
-      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: loginPage }, "Sign in"))), { tabs: "reg" });
+      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: loginPage }, "Sign in"))));
   }
   // An owner whose ObeyMe was set up before companies existed registers it now, and gets the two company keys.
   function companySetupPage() {
@@ -203,7 +203,7 @@
       field("Password", input("password", { type: "password", required: true, autocomplete: "current-password" })), code,
       h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Sign in"),
       h("p", { class: "forgot" }, linkBtn("Forgot password?", forgotPage)),
-      STATE.hosted ? h("p", { class: "forgot" }, "New to ObeyMe? ", linkBtn("Create an account", setupPage)) : null), async (d) => {
+      STATE.hosted ? h("p", { class: "forgot" }, "Don't have an account? ", linkBtn("Create an account", setupPage)) : null), async (d) => {
       const r = await api("/api/login", { method: "POST", body: d });
       if (r.twoStepNeeded) twoStepPage(); else boot();
     });
