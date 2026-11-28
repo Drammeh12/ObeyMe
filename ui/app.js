@@ -102,22 +102,23 @@
   // The sky behind the sign-in pages: slow orbits and a few sparks, drawn in CSS, still for people who ask for less motion.
   const sky = () => h("div", { class: "sky", "aria-hidden": "true" }, h("i", { class: "orbit o1" }), h("i", { class: "orbit o2" }), h("i", { class: "orbit o3" }),
     [1, 2, 3, 4, 5, 6, 7].map((n) => h("i", { class: `spark s${n}` })), h("i", { class: "glow g1" }), h("i", { class: "glow g2" }));
-  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), notices(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), guarded(), footer()))); }
-  // Shown only when ObeyMe really runs on Bash Cloud, where every app sits behind Lucent Shield.
-  function guarded() {
+  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), demoLine(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), benefits(), authFooter()))); }
+  // The sign-in and sign-up pages are a product's front door: the promise, the form, and nothing else.
+  // Rules, location and hosting are explained inside the app and on the About, Rules and Trust pages.
+  function demoLine() {
     const f = STATE && STATE.installation;
-    if (!f || !f.onBashCloud) return null;
-    const NS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("viewBox", "0 0 24 26"); svg.setAttribute("aria-hidden", "true");
-    for (const [d, fill, stroke, w] of [["M12 1 22 4.6v7.6c0 6.4-4.1 11-10 12.8C6.1 23.2 2 18.6 2 12.2V4.6Z", "#163f8c", "#6aa6ff", "1.4"], ["m7.5 13 3 3 6-6.5", "none", "#fff", "2.2"]]) {
-      const path = document.createElementNS(NS, "path");
-      path.setAttribute("d", d); path.setAttribute("fill", fill); path.setAttribute("stroke", stroke); path.setAttribute("stroke-width", w);
-      path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
-      svg.append(path);
-    }
-    return h("div", { class: "guarded" }, h("span", { class: "gi" }, svg),
-      h("span", {}, h("b", { text: "Hosted on Bash Cloud, protected by Lucent Shield." }), " This site is behind Lucent Shield, which scans it and watches for attacks. Your connection is encrypted."));
+    return f && f.demo ? h("p", { class: "demo-line", role: "note" }, h("span", { class: "dot" }), "Demo workspace: use sample data only.") : null;
+  }
+  function benefits() {
+    const items = [["One gateway for every AI model", "Apps change only the address and the key."],
+      ["Every agent has an owner", "Limits, approvals and a stop button."],
+      ["Proof of every decision", "Signed receipts your auditors can verify."]];
+    return h("ul", { class: "benefits" }, items.map(([b, t]) => h("li", {}, h("b", { text: b }), h("span", { text: t }))));
+  }
+  function authFooter() {
+    return h("footer", { class: "auth-foot" },
+      h("span", { text: "\u00a9 2026 Bash Lucent" }),
+      h("a", { href: "/about", text: "About" }), h("a", { href: "/trust", text: "Security and data" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }));
   }
   function submitter(f, fn) {
     const err = h("div", { class: "err", role: "alert" }); f.append(err);
