@@ -22,7 +22,7 @@
       {
         title: "Welcome",
         pose: "wave",
-        say: "Hi, welcome to ObeyMe, by Bash Lucent. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside Nigeria's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
+        say: "Hi, welcome to ObeyMe, by Bash Lucent. The most important company of the last decade built intelligence. The next one will govern it. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside Nigeria's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
             el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
@@ -31,6 +31,42 @@
           screen.append(hero);
           await api.wait(1500);
           await api.reveal(hero.lastChild);
+        },
+      },
+      {
+        title: "Register your company",
+        pose: "point",
+        say: "It starts with one step. Your IT team installs ObeyMe, and you register your company once: its name, its business email and your own account. You become the owner, and you turn on two-step login with your phone. ObeyMe then gives you two long company keys, shown only once, each one usable by just one person.",
+        async build(screen, api) {
+          const co = field("Company name"), mail = field("Company email"), you = field("Your work email");
+          const go = btn("Register the company");
+          screen.append(bar("Register your company"), body(co.box, mail.box, you.box, go));
+          await api.wait(600);
+          await api.type(co.v, "Kola Bank", 60);
+          await api.type(mail.v, "info@kolabank.ng", 40);
+          await api.type(you.v, "amaka@kolabank.ng", 40);
+          await api.tap(go);
+          const keys = hidden(el("div", { class: "ls-modal" }, el("b", { text: "Save your company keys" }), el("span", { text: "Each works once. Shown only now:" }), el("div", { class: "ls-mono", text: "OBEY-7KQ2M-…-HX4TP" }), el("div", { class: "ls-mono", text: "OBEY-N3VD8-…-2RWCA" })));
+          screen.querySelector(".ls-body").append(keys);
+          await api.reveal(keys);
+        },
+      },
+      {
+        title: "Bring your team in",
+        pose: "point",
+        say: "To bring a colleague in, invite them. ObeyMe gives you a link and a six-digit code, with a message ready to send. They tap Join your company, enter their work email and the code, choose a password, and they are in, with the role you chose. Five wrong codes cancel the invitation. Staff with a company key can ask to join instead, and you accept or decline.",
+        async build(screen, api) {
+          const email = field("Work email"), code = field("Invitation code");
+          const go = btn("Join");
+          const tabs = el("div", { class: "ls-row" }, el("span", { class: "ls-dot g" }), el("div", {}, el("div", { text: "Join your company" }), el("div", { class: "m", text: "Sign in · Join · Register" })));
+          screen.append(bar("Join Kola Bank"), body(tabs, email.box, code.box, go));
+          await api.wait(700);
+          await api.type(email.v, "bisi@kolabank.ng", 45);
+          await api.type(code.v, "482917", 110);
+          await api.tap(go);
+          const ok = hidden(el("div", { class: "ls-toast", text: "Welcome, Bisi. You joined as an approver." }));
+          screen.querySelector(".ls-body").append(ok);
+          await api.reveal(ok);
         },
       },
       {
