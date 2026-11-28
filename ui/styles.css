@@ -314,3 +314,9 @@ table.rules-map td:first-child { font-weight: 650; width: 32%; }
 .motive blockquote p:last-child { margin-bottom: 0; color: var(--glow); }
 .motive figcaption { margin-top: 14px; font-size: 13.5px; color: var(--muted); }
 @media (max-width: 640px) { .motive { padding: 20px; } .motive blockquote p { font-size: 18px; } }
+
+/* sign-in: hosted on Bash Cloud, protected by Lucent Shield */
+.guarded { display: flex; gap: 12px; align-items: center; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 14px; background: rgba(14, 27, 56, .6); color: #a9b9d8; font-size: 13.5px; line-height: 1.45; }
+.guarded b { color: #e3eaf7; display: block; font-size: 14px; }
+.guarded .gi { flex: none; width: 30px; height: 32px; }
+.guarded .gi svg { width: 30px; height: 32px; display: block; }
