@@ -70,16 +70,10 @@
 
   // ---------- the sovereignty statement, on every screen ----------
   function footer() {
-    const f = STATE && STATE.installation, sh = STATE && STATE.shield;
-    if (!f) return null;
-    const runs = `${f.text.charAt(0).toLowerCase()}${f.text.slice(1)}${f.place ? ` (${f.place})` : ""}`;
-    const where = f.demo ? `This demonstration runs ${f.location === "unknown" ? "where its operator chose" : runs}. It allows every level only so the rules can be shown, with made-up data.`
-      : f.location === "unknown" ? "Where this installation runs has not been stated." : `This installation runs ${runs}, so it may carry data up to Level ${f.maxLevel}.`;
+    if (!STATE || !STATE.installation) return null;
     return h("footer", { class: "sov" },
-      motto(),
-      rulesLine(),
-      h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield. " : "", "Every decision is recorded in a signed Sovereignty Receipt."),
-      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
+      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "#location", text: "Location" }), h("a", { href: "/nitda", text: "The rules" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })),
+      motto());
   }
   // One line about the rules, with a link to the page that explains them in full.
   function rulesLine() {
@@ -90,15 +84,6 @@
     shield.append(a, b);
     return h("a", { class: "rules-line", href: "/nitda" }, shield, h("span", {}, h("b", { text: "Following NITDA's rules" }), h("small", {}, "NITDA's data levels, the CBN and the Nigeria Data Protection Act. ", h("span", { class: "go", text: "Read more" }))));
   }
-  function notices() {
-    const f = STATE && STATE.installation;
-    if (!f) return null;
-    if (f.demo) return h("div", { class: "demo", role: "note" }, h("b", { text: "Demonstration. " }), "Use made-up data only. Every level is allowed here so the rules can be shown, and every receipt is marked as a demonstration.");
-    if (f.location === "outside") return h("div", { class: "notice", role: "note" }, h("b", { text: "Outside Nigeria. " }), `This installation runs ${f.place ? `in ${f.place}` : "outside Nigeria"}, so it refuses data above Level ${f.maxLevel}. Run ObeyMe in Nigeria or on your own premises for personal, financial or government data.`);
-    if (f.location === "unknown" && CAN.manage) return h("div", { class: "notice", role: "note" }, h("b", { text: "Say where ObeyMe runs. " }), "Set OBEYME_LOCATION (on_premises, nigeria or outside) and OBEYME_PLACE, so its own location is shown and enforced.");
-    return null;
-  }
-
   // ---------- signing in ----------
   // The sky behind the sign-in pages: slow orbits and a few sparks, drawn in CSS, still for people who ask for less motion.
   const sky = () => h("div", { class: "sky", "aria-hidden": "true" }, h("i", { class: "orbit o1" }), h("i", { class: "orbit o2" }), h("i", { class: "orbit o3" }),
@@ -300,7 +285,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
@@ -313,7 +298,6 @@
       h("main", {},
         KILL.on ? h("div", { class: "killbar", role: "alert" }, h("span", { text: `All AI activity is stopped${KILL.by ? ` by ${KILL.by}` : ""}: ${KILL.reason || ""}` }), killBtn) : null,
         licenceBar(),
-        notices(),
         JOINS && VIEW !== "settings" ? h("a", { class: "joinbar", href: "#settings" }, h("b", { text: `${JOINS} ${JOINS === 1 ? "person is" : "people are"} waiting to join.` }), " Review the request", JOINS === 1 ? "" : "s", " \u2192") : null,
         h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
         content, footer())));
@@ -346,13 +330,6 @@
     const o = await api("/api/overview");
     KILL = o.kill; PENDING = o.pending; LIC = o.licence;
     const stat = (n, l, cls) => h("div", { class: `card stat ${cls || ""}` }, h("b", { class: "num", text: String(n) }), h("span", { text: l }));
-    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#7aa7ff"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#f87171"]];
-    const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
-      const ps = o.providers.filter((p) => p.location === k);
-      return h("div", { vars: { "--c": c } }, h("h3", {}, h("i"), t), h("div", { class: "why", text: why }),
-        ps.length ? ps.map((p) => h("div", { class: "p", vars: { "--c": c } }, h("b", {}, p.name, p.enabled ? (p.healthy ? h("span", { class: "pill green", text: "Working" }) : p.lastError ? h("span", { class: "pill red", text: "Not answering" }) : h("span", { class: "pill gray", text: "Not checked" })) : h("span", { class: "pill gray", text: "Off" })),
-          h("div", { class: "small muted", text: `May receive data up to Level ${p.maxLevel}` }), h("div", { class: "levels" }, [1, 2, 3, 4].map((l) => h("span", { class: l <= p.maxLevel ? "on" : null }))))) : h("div", { class: "small muted", text: "None." }));
-    }));
     const recent = o.recent.length ? h("div", { class: "rows" }, o.recent.map((r) => h("div", { class: "row click", onclick: () => openReceipt(r.id) }, decisionPill(r.decision), h("div", { class: "grow" }, h("div", { class: "t", text: r.reason }), h("div", { class: "m", text: `${r.agent ? r.agent + " · " : ""}${when(r.at)}` })))))
       : h("div", { class: "empty" }, h("b", { text: "Nothing has happened yet." }), "Add an AI provider, register an agent, and its requests will appear here.");
     const steps = !o.providers.length ? h("div", { class: "card mt" }, h("h2", { text: "Get started" }), h("p", { class: "sub", text: "Three steps to put your AI under control." }),
@@ -361,8 +338,6 @@
         h("li", {}, "Point your app at ObeyMe instead of the AI provider. Every request is then checked, routed and recorded."))) : null;
     shell(h("div", {}, steps,
       h("div", { class: "grid g4" }, stat(o.agents.active, "active agents", "good"), stat(o.pending, "waiting for approval", o.pending ? "warn" : ""), stat(o.today.allowed, "AI requests allowed today"), stat(o.today.refused, "refused today", o.today.refused ? "bad" : "")),
-      h("h2", { class: "mt", text: "Where your data can go" }), h("p", { class: "muted small", text: "Each provider may only receive data up to its level. Anything higher is sent to a provider that may receive it, or refused." }), map,
-      o.sovereignty.outside.some((p) => p.maxLevel >= 2) ? h("p", { class: "small muted mt" }, "Level 2 data may go outside Nigeria under NITDA authorisation: ", o.sovereignty.outside.filter((p) => p.maxLevel >= 2).map((p) => `${p.name} (${p.authorisationRef})`).join(", ")) : null,
       h("div", { class: "grid g2 mt" },
         h("div", { class: "card" }, h("h2", { text: "Latest decisions" }), h("p", { class: "sub", text: `${o.receipts} signed receipts so far.` }), recent),
         h("div", { class: "card" }, h("h2", { text: "Protection" }), h("dl", { class: "kv" },
@@ -372,6 +347,38 @@
         h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
           o.shield.connected ? [h("dt", { text: "Lucent Shield" }), h("dd", { text: `Reporting to ${o.shield.target}` })] : null,
           h("dt", { text: "Paused agents" }), h("dd", { text: String(o.agents.paused) }), h("dt", { text: "Revoked agents" }), h("dd", { text: String(o.agents.revoked) }))))), "Overview", "Every AI request and agent action in your organisation, checked against your rules.");
+  }
+
+  // ---------- location: where ObeyMe runs, and where each AI request may go ----------
+  async function locationView() {
+    const o = await api("/api/overview");
+    KILL = o.kill; PENDING = o.pending; LIC = o.licence;
+    const f = STATE.installation;
+    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#7aa7ff"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#f87171"]];
+    const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
+      const ps = o.providers.filter((p) => p.location === k);
+      return h("div", { vars: { "--c": c } }, h("h3", {}, h("i"), t), h("div", { class: "why", text: why }),
+        ps.length ? ps.map((p) => h("div", { class: "p", vars: { "--c": c } }, h("b", {}, p.name, p.enabled ? (p.healthy ? h("span", { class: "pill green", text: "Working" }) : p.lastError ? h("span", { class: "pill red", text: "Not answering" }) : h("span", { class: "pill gray", text: "Not checked" })) : h("span", { class: "pill gray", text: "Off" })),
+          h("div", { class: "small muted", text: `May receive data up to Level ${p.maxLevel}` }), h("div", { class: "levels" }, [1, 2, 3, 4].map((l) => h("span", { class: l <= p.maxLevel ? "on" : null }))))) : h("div", { class: "small muted", text: "None." }));
+    }));
+    const place = f.place ? f.place : f.text;
+    const here = f.location === "outside"
+      ? `ObeyMe runs outside Nigeria (${place}). Your account, agents and receipts are stored there, so it refuses data above Level ${f.maxLevel}: personal, financial and government data must be processed in Nigeria.`
+      : f.location === "unknown" ? "Where this ObeyMe runs has not been stated yet."
+      : `ObeyMe runs ${f.location === "nigeria" ? "in Nigeria" : "on your own servers"} (${place}). Your account, agents and receipts are stored here, and it may carry data up to Level ${f.maxLevel}.`;
+    shell(h("div", {},
+      f.demo ? h("div", { class: "demo", role: "note" }, h("b", { text: "Demonstration. " }), "Use made-up data only. Every level is allowed here so the rules can be shown.") : null,
+      h("div", { class: "card" }, h("h2", { text: "Where ObeyMe runs" }), h("p", { text: here })),
+      h("h2", { class: "mt", text: "Where your AI requests can go" }), h("p", { class: "muted small", text: "Each AI provider may only receive data up to its level. Anything higher goes to one that may receive it, or is refused." }), map,
+      o.sovereignty.outside.some((p) => p.maxLevel >= 2) ? h("p", { class: "small muted mt" }, "Level 2 data may go outside Nigeria under NITDA authorisation: ", o.sovereignty.outside.filter((p) => p.maxLevel >= 2).map((p) => `${p.name} (${p.authorisationRef})`).join(", ")) : null,
+      h("div", { class: "grid g2 mt" },
+        h("div", { class: "card" }, h("h2", { text: "Send requests to your own server" }),
+          h("p", { class: "sub", text: "Keep using this ObeyMe, and have it send your AI requests straight to a model on your own server or in your Nigerian data centre. Nothing goes anywhere else." }),
+          CAN.manage ? h("a", { class: "btn", href: "#providers" }, "Add your own server") : h("p", { class: "small muted", text: "An owner or admin can add it." })),
+        h("div", { class: "card" }, h("h2", { text: "Run ObeyMe on your own servers" }),
+          h("p", { class: "sub", text: "Install your own ObeyMe on your servers or in Nigeria, with its own AI model. Then your accounts, agents and receipts are stored there too." }),
+          h("a", { class: "btn ghost", href: "https://github.com/Drammeh12/ObeyMe/blob/main/docs/INSTALL-NIGERIA.md", target: "_blank", rel: "noopener" }, "How to install it")))),
+      "Location", "Where your data is stored, and where each AI request may go.");
   }
 
   // ---------- agents ----------
@@ -763,7 +770,7 @@
   }
 
   // ---------- routing ----------
-  const VIEWS = { overview, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
+  const VIEWS = { overview, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; LIC = o.licence; }
