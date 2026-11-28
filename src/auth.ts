@@ -195,8 +195,9 @@ export function confirmTwoStep(u: User, code: string, tokenHash: string): string
 }
 
 // ---- invitations ----
-// An invitation is a link plus a short code. The person opens the link, enters
-// their email and the code, chooses a password and joins with the invited role.
+// An invitation is a link plus a 6-digit code. The person opens the link (or
+// goes to "Join your company"), enters their email and the code, chooses a
+// password and joins with the invited role. Five wrong codes end the invitation.
 export function invite(email: string, name: string, role: Role, by: User): { token: string; code: string } {
   const e = email.trim().toLowerCase();
   if (!validEmail(e)) throw new HttpError(400, "Enter a valid email address.", "bad_email");
@@ -204,21 +205,31 @@ export function invite(email: string, name: string, role: Role, by: User): { tok
   if (role === "owner" && by.role !== "owner") throw new HttpError(403, "Only an owner can invite another owner.", "forbidden");
   if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "That person already has an account.", "exists");
   const t = token("omi_", 24);
-  const raw = randomCode(8);
-  const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
+  const code = String(randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, "0");
   db.prepare("DELETE FROM invites WHERE email = ?").run(e);
   db.prepare("INSERT INTO invites (token_hash, email, name, role, created_by, expires_at, code_hash) VALUES (?, ?, ?, ?, ?, ?, ?)").run(sha256(t), e, clip(name, 80), role, by.id, new Date(Date.now() + 72 * 3600_000).toISOString(), sha256(normCode(code)));
   return { token: t, code };
 }
 const clip = (s: string, n: number) => String(s ?? "").trim().slice(0, n);
-export function acceptInvite(t: string, email: string, code: string, password: string, ip: string): { token: string; user: User } {
-  const r = db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(sha256(String(t))) as any;
-  if (!r || Date.parse(r.expires_at) < Date.now()) throw new HttpError(404, "This invitation is not valid any more. Ask for a new one.", "bad_invite");
+const MAX_TRIES = 5;
+/** Accepts an invitation by its link (token) or, without the link, by the invited email. Both need the code. */
+export function acceptInvite(t: string, email: string, code: string, password: string, ip: string, name = ""): { token: string; user: User } {
+  const e = String(email ?? "").trim().toLowerCase();
+  const wrong = () => new HttpError(403, "That email or invitation code is not right. Check the message your company sent you.", "bad_invite_code");
+  const r = (t ? db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(sha256(String(t))) : db.prepare("SELECT * FROM invites WHERE email = ?").get(e)) as any;
+  if (t && (!r || Date.parse(r.expires_at) < Date.now())) throw new HttpError(404, "This invitation is not valid any more. Ask for a new one.", "bad_invite");
+  if (!r || Date.parse(r.expires_at) < Date.now()) throw wrong();
   if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button to join.", "sso_only");
-  const okEmail = String(email ?? "").trim().toLowerCase() === r.email;
   const okCode = !!r.code_hash && sameText(sha256(normCode(code)), r.code_hash);
-  if (!okEmail || !okCode) throw new HttpError(403, "That email or invitation code does not match this invitation.", "bad_invite_code");
-  const u = insertUser(r.email, r.name || r.email.split("@")[0], r.role, password);
+  if (e !== r.email || !okCode) {
+    if (e === r.email) {
+      const tries = (r.tries ?? 0) + 1;
+      if (tries >= MAX_TRIES) { db.prepare("DELETE FROM invites WHERE token_hash = ?").run(r.token_hash); throw new HttpError(403, "Too many wrong codes, so this invitation was cancelled. Ask your company for a new one.", "invite_cancelled"); }
+      db.prepare("UPDATE invites SET tries = ? WHERE token_hash = ?").run(tries, r.token_hash);
+    }
+    throw wrong();
+  }
+  const u = insertUser(r.email, clip(name, 80).length >= 2 ? clip(name, 80) : r.name || r.email.split("@")[0], r.role, password);
   db.prepare("DELETE FROM invites WHERE token_hash = ?").run(r.token_hash);
   return { token: startSession(u.id, ip, false), user: u };
 }
@@ -261,6 +272,7 @@ export function newCompanyKeys(by: User, n = 2): string[] {
   return keys;
 }
 /** The current keys (unused or used), never their values. */
+export const hasUnusedKeys = () => storedKeys().some((k) => !k.revoked && !k.usedAt);
 export const companyKeys = () => storedKeys().filter((k) => !k.revoked).slice(0, 10).map(({ hash, ...k }) => k);
 export function revokeCompanyKey(keyId: string): void {
   const list = storedKeys();

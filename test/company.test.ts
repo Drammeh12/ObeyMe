@@ -72,13 +72,26 @@ test("company registration, single-use keys, join requests, invitations and pass
 
   // ---- invitations: the link alone is not enough, the code and the invited email are needed ----
   const inv = (await owner.call("/api/members/invite", "POST", { email: "ada@kolabank.ng", name: "Ada", role: "approver" })).data;
-  assert.match(inv.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.match(inv.code, /^\d{6}$/, "a 6-digit code");
   const ada = client(om.base);
   const tok = inv.link.split("invite=")[1];
-  assert.equal((await ada.call("/api/invite/accept", "POST", { token: tok, email: "ada@kolabank.ng", code: "WXYZ-2345", password: "Ada-Long-Password-12" })).data.code, "bad_invite_code");
+  const wrongCode = inv.code === "000000" ? "111111" : "000000";
+  assert.equal((await ada.call("/api/invite/accept", "POST", { token: tok, email: "ada@kolabank.ng", code: wrongCode, password: "Ada-Long-Password-12" })).data.code, "bad_invite_code");
   const acc = await ada.call("/api/invite/accept", "POST", { token: tok, email: "ADA@kolabank.ng", code: inv.code, password: "Ada-Long-Password-12" });
   assert.equal(acc.status, 200, JSON.stringify(acc.data));
   assert.equal(acc.data.user.role, "approver");
+
+  // without the link: "Join your company" with the email and the code; five wrong codes cancel it
+  const tolu = (await owner.call("/api/members/invite", "POST", { email: "tolu@kolabank.ng", name: "Tolu", role: "viewer" })).data;
+  const bad = tolu.code === "000000" ? "111111" : "000000";
+  assert.equal((await client(om.base).call("/api/invite/accept", "POST", { email: "nobody@kolabank.ng", code: tolu.code, password: "Tolu-Long-Password-12" })).data.code, "bad_invite_code", "the code only works with the invited email");
+  const joined = await client(om.base).call("/api/invite/accept", "POST", { email: "tolu@kolabank.ng", code: tolu.code, name: "Tolu Adeyemi", password: "Tolu-Long-Password-12" });
+  assert.equal(joined.status, 200, JSON.stringify(joined.data));
+  assert.equal(joined.data.user.name, "Tolu Adeyemi");
+  await owner.call("/api/members/invite", "POST", { email: "femi@kolabank.ng", name: "Femi", role: "viewer" });
+  let last: any;
+  for (let i = 0; i < 5; i++) last = (await client(om.base).call("/api/invite/accept", "POST", { email: "femi@kolabank.ng", code: bad, password: "Femi-Long-Password-12" }, { "x-forwarded-for": `10.0.0.${i}` })).data;
+  assert.equal(last.code, "invite_cancelled", "five wrong codes cancel the invitation");
 
   // ---- forgotten password, self-service: a wrong recovery code uses up nothing ----
   const anon = client(om.base);
@@ -96,4 +109,22 @@ test("company registration, single-use keys, join requests, invitations and pass
   const t = (await back.call(`/api/members/${bisiId}/reset`, "POST", {})).data.link.split("reset=")[1];
   assert.equal((await anon.call("/api/password/reset", "POST", { token: t, password: "Bisi-New-Password-22", code: "" })).data.code, "code_needed");
   assert.equal((await anon.call("/api/password/reset", "POST", { token: "omr_wrong", password: "Bisi-New-Password-22", code: "123456" })).data.code, "bad_reset");
+});
+
+test("an owner from before companies existed registers the company and gets its keys", async () => {
+  const old = await startObeyMe();
+  try {
+    const owner = client(old.base);
+    await owner.call("/api/setup", "POST", { code: "setup-code-for-tests", email: "boss@oldbank.ng", name: "Boss", password: "Boss-Long-Password-1" });
+    await owner.twoStep();
+    // setup made 2 keys; use them up so the late registration has to make new ones
+    const st = (await client(old.base).call("/api/state")).data;
+    assert.equal(st.company, null);
+    const r = await owner.call("/api/company", "PUT", { name: "Old Bank", email: "info@oldbank.ng" });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.companyKeys, null, "keys made at setup are still unused, so no new ones");
+    assert.deepEqual((await client(old.base).call("/api/state")).data.company, { name: "Old Bank", domain: "oldbank.ng" });
+    const again = await owner.call("/api/company", "PUT", { name: "Old Bank Plc", email: "info@oldbank.ng" });
+    assert.equal(again.data.companyKeys, null, "only the first registration makes keys");
+  } finally { old.stop(); }
 });

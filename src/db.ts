@@ -121,6 +121,9 @@ const MIGRATIONS: string[] = [
 
   // 6: invitations carry a short code as well as the link.
   `ALTER TABLE invites ADD COLUMN code_hash TEXT;`,
+
+  // 7: wrong invitation codes are counted; five end the invitation.
+  `ALTER TABLE invites ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function migrate(): void {

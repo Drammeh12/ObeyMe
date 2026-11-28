@@ -102,7 +102,11 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     if (method === "POST" && path === "/api/invite/accept") {
       if (!loginLimit(`invite:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
-      const r = auth.acceptInvite(String(b.token ?? ""), String(b.email ?? ""), String(b.code ?? ""), String(b.password ?? ""), ip);
+      const email = clean(b.email, 254).toLowerCase();
+      if (!loginLimit(`invite:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      let r;
+      try { r = auth.acceptInvite(String(b.token ?? ""), email, String(b.code ?? ""), String(b.password ?? ""), ip, String(b.name ?? "")); }
+      catch (e) { if (e instanceof HttpError && (e.code === "bad_invite_code" || e.code === "invite_cancelled")) shield.loginFailed(ip, email); throw e; }
       issue({ kind: "admin.member-joined", decision: "RECORD", reason: `${r.user.name} accepted an invitation as ${r.user.role}.`, policy: "administration", actor: { id: r.user.id, email: r.user.email } });
       return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
     }
@@ -425,16 +429,20 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
       const b = await readJson(req);
       const t = auth.invite(String(b.email ?? ""), String(b.name ?? ""), b.role, w.user);
       record(w, "admin.invited", `${w.user.name} invited ${clean(b.email, 254)} as ${b.role}.`);
-      return json(res, 201, { link: `/#invite=${t.token}`, code: t.code, note: "Send the link and the code to the person. They open the link, enter their email and the code, and join. It works once, for 72 hours." }), true;
+      return json(res, 201, { link: `/#invite=${t.token}`, code: t.code, note: "Send the person the link and the 6-digit code. They open the link (or tap \"Join your company\" on the sign-in page), enter their email and the code, and join. It works once, for 72 hours; five wrong codes cancel it." }), true;
     }
     if (path === "/api/company" && method === "GET") { need(w, "members"); return json(res, 200, { company: auth.org(), keys: auth.companyKeys() }), true; }
     if (path === "/api/company" && method === "PUT") {
       need(w, "members");
       if (w.user.role !== "owner") throw new HttpError(403, "Only an owner can change the company's details.", "forbidden");
       const b = await readJson(req);
+      const first = !auth.org();
       const o = auth.setOrg(String(b.name ?? ""), String(b.email ?? ""));
       record(w, "admin.company-changed", `${w.user.name} set the company to ${o.name} (${o.email}).`);
-      return json(res, 200, { company: o }), true;
+      // A company registered after the owner (installations from before 0.6) gets its two keys now.
+      const keys = first && !auth.hasUnusedKeys() ? auth.newCompanyKeys(w.user) : null;
+      if (keys) record(w, "admin.company-keys", `${w.user.name} registered the company and ${keys.length} company keys were made.`);
+      return json(res, 200, { company: o, companyKeys: keys }), true;
     }
     if (path === "/api/company/keys" && method === "POST") {
       need(w, "members");

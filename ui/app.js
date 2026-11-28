@@ -111,7 +111,8 @@
   // ---------- sign in, register, join ----------
   // The front door: the idea, the rules it follows, then the form. Where ObeyMe runs is explained inside the app.
   function authPage(title, form, opts = {}) {
-    root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" },
+    const again = !!root.querySelector(".auth"); // switching tabs: no entrance animation again
+    root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: again ? "box still" : "box" },
       brand(), motto(), rulesLine(),
       h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")),
       demoLine(),
@@ -121,7 +122,7 @@
     root.querySelector(".card input")?.focus();
   }
   const authTabs = (active) => h("div", { class: "auth-tabs", role: "tablist" },
-    [["in", "Sign in", loginPage], ["join", "Join your company", joinPage]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
+    [["in", "Sign in", loginPage], ["join", "Join your company", () => joinPage()], ["reg", "Register your company", registerPage]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
   function demoLine() {
     const f = STATE && STATE.installation;
     return f && f.demo ? h("p", { class: "demo-line", role: "note" }, h("span", { class: "dot" }), "Demo workspace: use sample data only.") : null;
@@ -149,7 +150,30 @@
       h("button", { class: "btn wide", type: "submit" }, "Register the company")), async (d) => {
       const r = await api("/api/setup", { method: "POST", body: d });
       keysPage(r.companyKeys, d.company, twoStepPage);
-    }), { lead: "You become its owner. You can invite your colleagues after this." });
+    }), { lead: "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
+  }
+  // "Register your company": one company per ObeyMe, so once it is registered this explains the way in.
+  function registerPage() {
+    if (STATE.setup) return setupPage();
+    const c = STATE.company;
+    authPage(c ? `${c.name} is registered here` : "Register your company", h("div", {},
+      c ? h("p", { text: `This ObeyMe belongs to ${c.name}. Each company has its own ObeyMe, so its records stay apart from everyone else's.` })
+        : h("p", { text: "This ObeyMe already has an owner. If that is you, sign in and you will be asked for your company's name and email first." }),
+      h("ul", { class: "small steps" },
+        h("li", { text: c ? `Work at ${c.name}? Sign in, or use "Join your company" with your invitation code or company key.` : 'Invited by the owner? Use "Join your company" with your invitation code.' }),
+        h("li", { text: "Want ObeyMe for another company? Bash Lucent sets one up for you, on your own servers or in a Nigerian data centre." })),
+      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: loginPage }, "Sign in"), h("a", { class: "btn ghost", href: "/about" }, "About Bash Lucent"))), { tabs: "reg" });
+  }
+  // An owner whose ObeyMe was set up before companies existed registers it now, and gets the two company keys.
+  function companySetupPage() {
+    authPage("Register your company", submitter(h("form", { class: "f" },
+      field("Company name", input("name", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
+      field("Company email", input("email", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
+      h("button", { class: "btn wide", type: "submit" }, "Register the company")), async (d) => {
+      const r = await api("/api/company", { method: "PUT", body: d });
+      STATE = await api("/api/state");
+      if (r.companyKeys) keysPage(r.companyKeys, d.name, boot); else boot();
+    }), { lead: "One last step before you start: your company's details, so your staff can join it." });
   }
   // Company keys: shown once, to be kept safe; each lets one member of staff ask to join.
   function keysPage(keys, company, next) {
@@ -170,6 +194,7 @@
   const ssoLink = (text) => h("a", { class: "btn wide", href: "/api/sso/start" }, text);
   const orLine = (text) => h("p", { class: "or", text });
   function loginPage() {
+    if (STATE.setup) return authPage("Sign in", h("div", {}, h("p", { text: "No company is registered on this ObeyMe yet, so there is no one to sign in." }), h("button", { class: "btn wide", type: "button", onclick: setupPage }, "Register your company")), { tabs: "in" });
     const code = field("Code from your authenticator app", input("code", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes.");
     const form = submitter(h("form", { class: "f" },
       field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
@@ -183,21 +208,33 @@
       ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password"), form)
       : form, { tabs: "in" });
   }
-  // Staff with a company key ask to join; an owner or admin accepts, then they are signed in.
-  function joinPage() {
+  // Joining: with an invitation (link and/or 6-digit code) or a company key. One form for both.
+  // An invitation link opens this page with its token filled in.
+  function joinPage(inviteToken) {
+    if (STATE.setup) return authPage("Join your company", h("div", {}, h("p", { text: "No company is registered on this ObeyMe yet. Ask your company's owner to register it first." }), h("button", { class: "btn wide", type: "button", onclick: setupPage }, "Register your company")), { tabs: "join" });
     const c = STATE.company;
-    if (!c) return authPage("Join your company", h("p", { text: "This company has not been registered yet." }), { tabs: "join" });
+    const invited = !!inviteToken;
     const form = submitter(h("form", { class: "f" },
+      field("Work email", input("email", { type: "email", required: true, autocomplete: "email", placeholder: c && c.domain ? `you@${c.domain}` : "" }), invited ? "The email your invitation was sent to." : c && c.domain ? `Use your email at @${c.domain}.` : null),
+      field(invited ? "Invitation code" : "Invitation code or company key", input("code", { required: true, autocomplete: "one-time-code", spellcheck: "false", inputmode: invited ? "numeric" : null, placeholder: invited ? "123456" : "123456 or OBEY-XXXXX-..." }),
+        invited ? "The 6-digit code that came with your invitation." : "The 6-digit code from your invitation, or a company key from your owner or admin."),
       field("Your name", input("name", { required: true, autocomplete: "name" })),
-      field("Work email", input("email", { type: "email", required: true, autocomplete: "email", placeholder: c.domain ? `you@${c.domain}` : "" }), c.domain ? `Use your email at @${c.domain}.` : null),
       field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      field("Company key", input("key", { required: true, autocomplete: "off", spellcheck: "false", placeholder: "OBEY-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" }), "From your company's ObeyMe owner or admin. Each key works once."),
-      h("button", { class: "btn wide", type: "submit" }, "Ask to join")), async (d) => {
-      const r = await api("/api/join", { method: "POST", body: d });
-      try { localStorage.setItem("om_join", r.requestToken); } catch {}
-      waitingPage(r.requestToken, d.email);
+      h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Join")), async (d) => {
+      const code = String(d.code || "").trim();
+      if (!invited && /^OBEY/i.test(code.replace(/\s/g, ""))) {
+        const r = await api("/api/join", { method: "POST", body: { email: d.email, name: d.name, password: d.password, key: code } });
+        try { localStorage.setItem("om_join", r.requestToken); } catch {}
+        return waitingPage(r.requestToken, d.email);
+      }
+      await api("/api/invite/accept", { method: "POST", body: { token: inviteToken || "", email: d.email, code, name: d.name, password: d.password } });
+      history.replaceState(null, "", "/");
+      twoStepPage();
     });
-    authPage(`Join ${c.name}`, h("div", {}, form, h("p", { class: "small muted mt", text: "Were you invited instead? Open the invitation link you were sent, and enter your email and the invitation code." })), { tabs: "join" });
+    const name = c ? c.name : "your company";
+    authPage(invited ? `You're invited to ${name}` : `Join ${name}`, ssoOn()
+      ? h("div", {}, ssoLink(`Join with ${STATE.sso.label}`), h("p", { class: "small muted mt", text: "Use the work email your company knows you by." }), orLine("or with your code"), form)
+      : form, { tabs: "join", lead: invited ? "Enter your email and the code from your invitation, then choose a password." : "With an invitation you join straight away. With a company key, an owner or admin accepts you first." });
   }
   // Waiting for an owner or admin. Checks every few seconds, then signs the person in.
   function waitingPage(t, email) {
@@ -218,17 +255,6 @@
       setTimeout(tick, 5000);
     };
     setTimeout(tick, 3000);
-  }
-  // An invitation: the link, plus the person's email and the short code they were given.
-  function invitePage(t) {
-    const form = submitter(h("form", { class: "f" },
-      field("Work email", input("email", { type: "email", required: true, autocomplete: "email" }), "The email the invitation was made for."),
-      field("Invitation code", input("code", { required: true, autocomplete: "off", spellcheck: "false", placeholder: "XXXX-XXXX" }), "The short code that came with your invitation."),
-      field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Join")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, ...d } }); history.replaceState(null, "", "/"); twoStepPage(); });
-    authPage(STATE.company ? `You're invited to ${STATE.company.name}` : "You're invited", ssoOn()
-      ? h("div", {}, ssoLink(`Join with ${STATE.sso.label}`), h("p", { class: "small muted mt", text: "Sign in with the work email the invitation was sent to." }), orLine("or with your invitation code"), form)
-      : form);
   }
   // Forgotten password: the authenticator and a recovery code together, or a link from an admin.
   function forgotPage() {
@@ -329,7 +355,7 @@
         h("div", { class: "card" }, h("h2", { text: "Protection" }), h("dl", { class: "kv" },
           h("dt", { text: "Receipts" }), h("dd", { text: "Signed, linked, cannot be edited" }),
           h("dt", { text: "Prompts kept" }), h("dd", { text: { none: "Nothing", hash: "Fingerprints only", redacted: "Copies with personal details hidden, sealed" }[o.sovereignty.logging] }),
-          h("dt", { text: "Licence" }), h("dd", { text: s.licence && s.licence.enabled ? `Checks in hourly with the Bash Lucent Console at ${s.licence.target}, sending only basic facts (company name, version, where it runs, and counts of people, agents and today's requests).` : "Not linked to a licence console. ObeyMe contacts no one." }),
+          h("dt", { text: "Licence" }), h("dd", { text: o.licence && o.licence.enabled ? "Checks in hourly with the Bash Lucent Console, sending only basic facts (company name, version, where it runs, and counts of people, agents and today's requests)." : "Not linked to a licence console. ObeyMe contacts no one." }),
         h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
           h("dt", { text: "Lucent Shield" }), h("dd", { text: o.shield.connected ? `Reporting to ${o.shield.target}` : "Not connected" }),
           h("dt", { text: "Paused agents" }), h("dd", { text: String(o.agents.paused) }), h("dt", { text: "Revoked agents" }), h("dd", { text: String(o.agents.revoked) }))))), "Overview", "Every AI request and agent action in your organisation, checked against your rules.");
@@ -643,7 +669,9 @@
       field("Role", select("role", Object.entries(members.roles).filter(([r]) => r !== "owner" || ME.role === "owner").map(([r, t]) => [r, `${r[0].toUpperCase()}${r.slice(1)}: ${t}`]), "approver")),
       h("button", { class: "btn", type: "submit" }, "Create invitation link")), async (b) => {
       const r = await api("/api/members/invite", { method: "POST", body: b });
-      inviteOut.replaceChildren(copyBox("Invitation link", location.origin + r.link, ""), copyBox("Invitation code", r.code, ""), h("p", { class: "small muted", text: r.note }));
+      const link = location.origin + r.link;
+      const msg = `Hello ${b.name}, you're invited to join ${STATE.company ? STATE.company.name : "our company"} on ObeyMe.\n\n1. Open this link: ${link}\n2. Enter your email (${b.email}) and this code: ${r.code}\n3. Choose a password.\n\nThe invitation works once, for 72 hours.`;
+      inviteOut.replaceChildren(copyBox("Invitation code", r.code, ""), copyBox("Invitation link", link, ""), copyBox("Message to send them", msg, ""), h("p", { class: "small muted", text: r.note }));
     }) : null;
     const inviteOut = h("div", { class: "mt" });
     const pwForm = submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Current password", input("current", { type: "password", required: true, autocomplete: "current-password" })), field("New password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters.")),
@@ -736,13 +764,14 @@
     const inv = location.hash.match(/^#invite=([A-Za-z0-9_-]+)$/);
     const s = await api("/api/state");
     STATE = s;
-    if (s.setup) return setupPage();
+    if (s.setup) return inv ? joinPage(inv[1]) : setupPage();
     const rst = location.hash.match(/^#reset=([A-Za-z0-9_-]+)$/);
     let waiting = null; try { waiting = localStorage.getItem("om_join"); } catch {}
-    if (!s.user) return inv ? invitePage(inv[1]) : rst ? resetPage(rst[1]) : waiting ? waitingPage(waiting, "") : loginPage();
+    if (!s.user) return inv ? joinPage(inv[1]) : rst ? resetPage(rst[1]) : waiting ? waitingPage(waiting, "") : loginPage();
     if (s.twoStepNeeded) return s.user.twoStep ? codePage() : twoStepPage();
     const me = await api("/api/me");
     ME = me.user; CAN = me.can; JOINS = me.joinRequests || 0;
+    if (ME.role === "owner" && !s.company) return companySetupPage();
     const v = location.hash.slice(1);
     VIEW = VIEWS[v] ? v : "overview";
     render();

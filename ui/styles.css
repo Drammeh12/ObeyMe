@@ -273,6 +273,7 @@ main.page .upd { color: var(--muted); font-size: 13.5px; }
 .auth > .box { position: relative; z-index: 1; animation: om-rise .7s ease-out both; }
 .auth .brand.logo img.wordmark { animation: om-float 6s ease-in-out infinite; filter: drop-shadow(0 0 18px rgba(139, 92, 255, .35)); }
 .auth .card { animation: om-rise .7s .15s ease-out both; }
+.auth > .box.still, .auth > .box.still .card { animation: none; }
 .sky { position: absolute; inset: 0; pointer-events: none; }
 .sky .orbit { position: absolute; left: 50%; top: 42%; border-radius: 50%; border: 1.5px solid transparent; border-top-color: rgba(139, 92, 255, .55); border-right-color: rgba(106, 166, 255, .25); }
 .sky .o1 { width: 760px; height: 300px; margin: -150px 0 0 -380px; transform: rotate(-14deg); animation: om-spin1 26s linear infinite; }
@@ -323,8 +324,8 @@ table.rules-map td:first-child { font-weight: 650; width: 32%; }
 .auth .rules-line { margin: 0 auto 12px; max-width: 420px; }
 .demo-line { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 12px; font-size: 13px; color: #9fb0d0; }
 .demo-line .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 3px rgba(251, 191, 36, .16); }
-.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: rgba(14, 27, 56, .7); border: 1px solid var(--line2); }
-.auth-tabs button { border: 0; border-radius: 9px; padding: 9px 8px; background: none; color: #a9b9d8; font-weight: 600; font-size: 14px; cursor: pointer; }
+.auth-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: 12px; background: rgba(14, 27, 56, .7); border: 1px solid var(--line2); }
+.auth-tabs button { border: 0; border-radius: 9px; padding: 8px 6px; background: none; color: #a9b9d8; font-weight: 600; font-size: 13.5px; line-height: 1.25; cursor: pointer; }
 .auth-tabs button.on { background: var(--brand); color: #fff; }
 .auth .card h2 { font-size: 20px; }
 .btn.wide { width: 100%; justify-content: center; }
@@ -348,3 +349,7 @@ footer.sov .motto p { font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 .site-motto { max-width: 760px; margin: 36px auto 0; padding: 0 20px; text-align: center; }
 .site-motto p { font-size: 15px; }
+
+.steps { margin: 10px 0 0; padding-left: 18px; color: var(--ink2); }
+.steps li + li { margin-top: 6px; }
+.secret .mono { white-space: pre-wrap; }

@@ -5,6 +5,10 @@ Every version, with its date and what changed. When NITDA, the CBN or the Nigeri
 ## 0.7.0, 28 November 2026
 - Licences, optional: link an ObeyMe to the Bash Lucent Console with `OBEYME_LICENCE_URL` and `OBEYME_LICENCE_KEY`. It then checks in hourly with basic facts only (company name, version, where it runs, and counts of people, agents and today's requests).
 - A suspended licence, after its notice period, stops AI requests and agent actions. People can still sign in and read every record and receipt. A clear bar explains it, with "Check again" for owners and admins. If the console cannot be reached, nothing changes.
+- The front door has three tabs: Sign in, Join your company, Register your company. "Join your company" takes an invitation code or a company key in one form; an invitation link opens it ready to fill in.
+- Invitation codes are now 6 digits. They also work without the link (email plus code), and five wrong codes cancel the invitation.
+- An owner whose ObeyMe was set up before company registration existed is asked for the company's name and email right after signing in, and gets the two company keys.
+- Inviting someone now gives a ready message to send, with the link and the code.
 - The Bash Lucent Console (`npm run console`): one administrator only, set by email and the one-time setup code, then registration closes for good; two-step login; licence keys shown once; suspend with a reason and notice; reinstate; new keys; a log of what happened.
 
 ## 0.6.0, 28 November 2026
