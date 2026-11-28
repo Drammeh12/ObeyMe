@@ -78,8 +78,8 @@
     return h("footer", { class: "sov" },
       motto(),
       rulesLine(),
-      h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield." : "Security events can be watched by Lucent Shield once it is connected.", " Every decision is recorded in a signed Sovereignty Receipt."),
-      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
+      h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield. " : "", "Every decision is recorded in a signed Sovereignty Receipt."),
+      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
   }
   // One line about the rules, with a link to the page that explains them in full.
   function rulesLine() {
@@ -305,6 +305,9 @@
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
     const killBtn = CAN.manage ? h("button", { class: `kill${KILL.on ? " off" : ""}`, type: "button", onclick: toggleKill }, KILL.on ? "Allow AI again" : "Stop all AI") : null;
+    // On a phone the menu scrolls sideways: keep it where the person left it.
+    const before = root.querySelector(".side");
+    const keepX = before ? before.scrollLeft : null;
     root.replaceChildren(h("div", { class: "shell" },
       h("aside", { class: "side" }, brand(), nav, h("div", { class: "me" }, h("b", { text: ME.name }), `${ME.role[0].toUpperCase()}${ME.role.slice(1)}`)),
       h("main", {},
@@ -314,6 +317,13 @@
         JOINS && VIEW !== "settings" ? h("a", { class: "joinbar", href: "#settings" }, h("b", { text: `${JOINS} ${JOINS === 1 ? "person is" : "people are"} waiting to join.` }), " Review the request", JOINS === 1 ? "" : "s", " \u2192") : null,
         h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
         content, footer())));
+    const side = root.querySelector(".side");
+    if (keepX !== null) side.scrollLeft = keepX;
+    const on = nav.querySelector(".on");
+    if (on && side.scrollWidth > side.clientWidth) {
+      const l = on.getBoundingClientRect().left - side.getBoundingClientRect().left;
+      if (l < 0 || l + on.offsetWidth > side.clientWidth) side.scrollLeft += l - 12;
+    }
   }
   // A suspended licence (from the Bash Lucent Console): AI stops, records stay open.
   function licenceBar() {
@@ -358,9 +368,9 @@
         h("div", { class: "card" }, h("h2", { text: "Protection" }), h("dl", { class: "kv" },
           h("dt", { text: "Receipts" }), h("dd", { text: "Signed, linked, cannot be edited" }),
           h("dt", { text: "Prompts kept" }), h("dd", { text: { none: "Nothing", hash: "Fingerprints only", redacted: "Copies with personal details hidden, sealed" }[o.sovereignty.logging] }),
-          h("dt", { text: "Licence" }), h("dd", { text: o.licence && o.licence.enabled ? "Checks in hourly with the Bash Lucent Console, sending only basic facts (company name, version, where it runs, and counts of people, agents and today's requests)." : "Not linked to a licence console. ObeyMe contacts no one." }),
+          o.licence && o.licence.enabled ? [h("dt", { text: "Licence" }), h("dd", { text: "Checks in hourly, sending only basic facts (company name, version, where it runs, and counts of people, agents and today's requests)." })] : null,
         h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
-          h("dt", { text: "Lucent Shield" }), h("dd", { text: o.shield.connected ? `Reporting to ${o.shield.target}` : "Not connected" }),
+          o.shield.connected ? [h("dt", { text: "Lucent Shield" }), h("dd", { text: `Reporting to ${o.shield.target}` })] : null,
           h("dt", { text: "Paused agents" }), h("dd", { text: String(o.agents.paused) }), h("dt", { text: "Revoked agents" }), h("dd", { text: String(o.agents.revoked) }))))), "Overview", "Every AI request and agent action in your organisation, checked against your rules.");
   }
 
@@ -705,7 +715,7 @@
               h("button", { class: `btn small ${m.disabled ? "" : "danger"}`, type: "button", onclick: async () => { try { await api(`/api/members/${m.id}`, { method: "PATCH", body: { disabled: !m.disabled } }); render(); } catch (e) { toast(e.message, true); } } }, m.disabled ? "Restore access" : "Remove access")) : null)))))),
         members.invites.length ? h("p", { class: "small muted mt", text: `Waiting to join: ${members.invites.map((i) => `${i.email} (${i.role})`).join(", ")}` }) : null,
         h("h3", { class: "mt", text: "Invite someone" }), h("div", { class: "mt" }, inviteForm), inviteOut) : null,
-      h("div", { class: "card" }, h("h2", { text: "Connected products" }), h("dl", { class: "kv" }, h("dt", { text: "Lucent Shield" }), h("dd", { text: s.shield.connected ? `Security events go to ${s.shield.target}, where Detective opens incidents for key guessing and probing.` : "Not connected. Set LUCENT_SHIELD_URL and LUCENT_SHIELD_APP_KEY to send security events to Lucent Shield." }),
+      h("div", { class: "card" }, h("h2", { text: "Keys" }), h("dl", { class: "kv" }, s.shield.connected ? [h("dt", { text: "Lucent Shield" }), h("dd", { text: `Security events go to ${s.shield.target}, where Detective opens incidents for key guessing and probing.` })] : null,
         h("dt", { text: "Master key" }), h("dd", { text: s.keyFromEnv ? "Set by your operators (OBEYME_DATA_KEY)." : "A file on this server. Setting OBEYME_DATA_KEY keeps it apart from the data." }))),
       backupsCard,
       aboutCard(),
@@ -749,8 +759,7 @@
       h("dt", { text: "Runs" }), h("dd", { text: `${f.text}${f.place ? `: ${f.place}` : ""}` }),
       h("dt", { text: "Highest data level" }), h("dd", { text: `Level ${f.maxLevel}${f.location === "outside" && f.authorisationRef ? ` (NITDA authorisation ${f.authorisationRef})` : ""}` }),
       f.demo ? [h("dt", { text: "Demonstration" }), h("dd", { text: "Yes: made-up data only" })] : null,
-      h("dt", { text: "Version" }), h("dd", { text: `ObeyMe ${STATE.version}` }),
-      h("dt", { text: "Family" }), h("dd", { text: "A Bash Lucent product. Lucent Shield watches its security events; Bash Cloud can host it." })));
+      h("dt", { text: "Version" }), h("dd", { text: `ObeyMe ${STATE.version}` })));
   }
 
   // ---------- routing ----------

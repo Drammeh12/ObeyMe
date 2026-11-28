@@ -184,7 +184,7 @@
       {
         title: "Built for Nigeria",
         pose: "wave",
-        say: "ObeyMe runs on your own servers or in a Nigerian data centre, with no outside services unless you add them. It is built around NITDA's data levels, the CBN's rule that payment data stays in Nigeria, and the Nigeria Data Protection Act, and it changes when they change. Lucent Shield watches its security, and it is made by Bash Lucent. Thank you for watching.",
+        say: "ObeyMe runs on your own servers or in a Nigerian data centre, with no outside services unless you add them. It is built around NITDA's data levels, the CBN's rule that payment data stays in Nigeria, and the Nigeria Data Protection Act, and it changes when they change. It is made by Bash Lucent. Thank you for watching.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
             el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
