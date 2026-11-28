@@ -13,7 +13,7 @@
  *   HttpOnly cookie.
  */
 import { randomBytes } from "node:crypto";
-import { db, now, setting, setSetting } from "./db.ts";
+import { db, now, setting, setSetting, HOSTED, lookup, spaceId } from "./db.ts";
 import { hashPassword, checkPassword, sha256, token, id as newId, seal, open, sameText } from "./crypto.ts";
 import { newTotpSecret, verifyCode, otpauthUri, newRecoveryCodes, hashRecovery } from "./totp.ts";
 import { HttpError } from "./http.ts";
@@ -43,8 +43,10 @@ export const userById = (uid: string): User | null => { const r = db.prepare("SE
 export const users = (): User[] => (db.prepare("SELECT * FROM users ORDER BY created_at").all() as any[]).map(toUser);
 const count = () => (db.prepare("SELECT COUNT(*) AS n FROM users").get() as { n: number }).n;
 
+/** Hosted: an email belongs to one company only, so sign-in can find it. */
+export const elsewhere = (email: string) => { if (!HOSTED) return false; const sp = lookup("email", email); return !!sp && sp !== spaceId(); };
 export const validEmail = (e: string) => /^[^\s@<>()"']{1,64}@[^\s@<>()"']{1,190}\.[a-z]{2,}$/i.test(e);
-function checkNewPassword(p: unknown): string {
+export function checkNewPassword(p: unknown): string {
   const s = String(p ?? "");
   if (s.length < 12 || s.length > 200) throw new HttpError(400, "Use a password of at least 12 characters.", "weak_password");
   return s;
@@ -73,7 +75,7 @@ function insertUser(email: string, name: string, role: Role, password: string): 
   if (!validEmail(e)) throw new HttpError(400, "Enter a valid email address.", "bad_email");
   const n = name.trim().slice(0, 80);
   if (n.length < 2) throw new HttpError(400, "Enter a name.", "bad_name");
-  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "There is already an account with that email.", "exists");
+  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e) || elsewhere(e)) throw new HttpError(409, "There is already an account with that email.", "exists");
   const uid = newId("usr");
   db.prepare("INSERT INTO users (id, email, name, role, pass_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(uid, e, n, role, hashPassword(checkNewPassword(password)), now());
   return userById(uid)!;
@@ -204,6 +206,7 @@ export function invite(email: string, name: string, role: Role, by: User): { tok
   if (!ROLES.includes(role)) throw new HttpError(400, "Choose a role.", "bad_role");
   if (role === "owner" && by.role !== "owner") throw new HttpError(403, "Only an owner can invite another owner.", "forbidden");
   if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "That person already has an account.", "exists");
+  if (elsewhere(e)) throw new HttpError(409, "That email already has an ObeyMe account with another company.", "exists");
   const t = token("omi_", 24);
   const code = String(randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, "0");
   db.prepare("DELETE FROM invites WHERE email = ?").run(e);
@@ -299,7 +302,7 @@ export function requestToJoin(email: string, name: string, password: string, key
   const n = clip(name, 80);
   if (n.length < 2) throw new HttpError(400, "Enter your name.", "bad_name");
   const passHash = hashPassword(checkNewPassword(password));
-  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "There is already an account with that email. Sign in instead.", "exists");
+  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e) || elsewhere(e)) throw new HttpError(409, "There is already an account with that email. Sign in instead.", "exists");
   if (requests().some((r) => r.email === e && r.status === "pending")) throw new HttpError(409, "A request to join with that email is already waiting for approval.", "already_waiting");
   const keys = storedKeys();
   const k = keys.find((x) => !x.revoked && !x.usedAt && x.hash === sha256(normCode(key)));

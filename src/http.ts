@@ -1,6 +1,7 @@
 // Small HTTP helpers: responses with security headers, bodies with size limits,
 // cookies, the caller's address and rate limits.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { HOSTED, spaceId } from "./db.ts";
 
 export const TRUST_PROXY = process.env.TRUST_PROXY === "1";
 export const PUBLIC_URL = (process.env.OBEYME_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
@@ -23,7 +24,8 @@ export class HttpError extends Error {
   constructor(status: number, message: string, code = "error") { super(message); this.status = status; this.code = code; }
 }
 
-export function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+export function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string | string[]> = {}): void {
+  if (headers["Set-Cookie"]) headers = { ...headers, "Set-Cookie": withSpaceCookie(headers["Set-Cookie"]) };
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": CSP, ...SECURITY_HEADERS, ...headers });
   res.end(JSON.stringify(body));
 }
@@ -39,11 +41,14 @@ export async function readText(req: IncomingMessage, limit = 256 * 1024): Promis
   return Buffer.concat(chunks).toString("utf8");
 }
 export async function readJson(req: IncomingMessage, limit?: number): Promise<any> {
+  const kept = (req as any)._json;
+  if (kept !== undefined) return kept;
   const t = await readText(req, limit);
-  if (!t) return {};
+  if (!t) return ((req as any)._json = {});
   try {
     const v = JSON.parse(t);
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
+    (req as any)._json = v;
     return v;
   } catch { throw new HttpError(400, "The body must be a JSON object.", "bad_json"); }
 }
@@ -74,6 +79,15 @@ export function sameSite(req: IncomingMessage): boolean {
   return !(o === false || (o === undefined && r === false));
 }
 
+/** Hosted: a session cookie travels with the company it belongs to (om_space). */
+export function withSpaceCookie(c: string | string[]): string | string[] {
+  if (!HOSTED) return c;
+  const list = Array.isArray(c) ? c : [c];
+  const s = list.find((x) => x.startsWith("om_session="));
+  if (!s) return c;
+  const age = Number(/Max-Age=(\d+)/.exec(s)?.[1] ?? 0);
+  return [...list, `om_space=${age ? spaceId() : ""}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${HTTPS ? "; Secure" : ""}`];
+}
 export const sessionCookie = (value: string, maxAge: number) => `om_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${HTTPS ? "; Secure" : ""}`;
 
 export function limiter(max: number, windowMs: number) {

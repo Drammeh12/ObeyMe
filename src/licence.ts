@@ -13,7 +13,7 @@
  * receipt: an organisation is never locked out of its own records. If the console
  * cannot be reached, nothing changes.
  */
-import { db, setting, setSetting, now } from "./db.ts";
+import { db, rootSetting, setRootSetting, now, HOSTED, forEachSpace, companyCount } from "./db.ts";
 import { VERSION } from "./version.ts";
 import { facts as installFacts } from "./location.ts";
 import { org } from "./auth.ts";
@@ -24,7 +24,7 @@ export const enabled = () => !!(url && key);
 export const target = () => (enabled() ? url : null);
 
 export interface Licence { status: "active" | "suspended"; reason: string | null; effectiveAt: string | null; checkedAt: string; message: string | null }
-export const state = (): Licence | null => (enabled() ? setting<Licence | null>("licence", null) : null);
+export const state = (): Licence | null => (enabled() ? rootSetting<Licence | null>("licence", null) : null);
 
 /** Whether AI is refused right now because the licence is suspended. */
 export function suspended(): { on: boolean; reason: string | null } {
@@ -38,14 +38,19 @@ export function suspended(): { on: boolean; reason: string | null } {
 export function facts() {
   const f = installFacts();
   const day = new Date().toISOString().slice(0, 10);
+  // Hosted: the totals across every company account, and how many there are.
+  let people = 0, activeAgents = 0, requestsToday = 0;
+  forEachSpace(() => {
+    people += (db.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled = 0").get() as any).n as number;
+    activeAgents += (db.prepare("SELECT COUNT(*) AS n FROM agents WHERE status = 'active'").get() as any).n as number;
+    requestsToday += ((db.prepare("SELECT SUM(requests) AS n FROM usage WHERE day = ?").get(day) as any).n ?? 0) as number;
+  }, "licence");
   return {
-    company: org()?.name ?? null,
+    company: HOSTED ? `Hosted ObeyMe, ${companyCount()} company accounts` : org()?.name ?? null,
     version: VERSION,
     location: f.location,
     demo: !!f.demo,
-    people: (db.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled = 0").get() as any).n as number,
-    activeAgents: (db.prepare("SELECT COUNT(*) AS n FROM agents WHERE status = 'active'").get() as any).n as number,
-    requestsToday: ((db.prepare("SELECT SUM(requests) AS n FROM usage WHERE day = ?").get(day) as any).n ?? 0) as number,
+    people, activeAgents, requestsToday,
   };
 }
 
@@ -61,7 +66,7 @@ export async function checkIn(): Promise<void> {
     if (!r.ok) { console.error(`licence: the console answered ${r.status}; nothing changed.`); return; }
     const b: any = await r.json();
     if (b.status !== "active" && b.status !== "suspended") return;
-    setSetting("licence", { status: b.status, reason: b.reason ?? null, effectiveAt: b.effectiveAt ?? null, checkedAt: now(), message: b.message ?? null } satisfies Licence);
+    setRootSetting("licence", { status: b.status, reason: b.reason ?? null, effectiveAt: b.effectiveAt ?? null, checkedAt: now(), message: b.message ?? null } satisfies Licence);
   } catch (e) {
     console.error(`licence: could not reach the console (${(e as Error).message}); nothing changed.`);
   }

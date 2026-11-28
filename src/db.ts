@@ -1,23 +1,72 @@
 /**
- * The database: one SQLite file in the data directory, using Node's own driver.
- * Numbered migrations run once, in order, each in a transaction.
+ * The database: SQLite files, using Node's own driver. Numbered migrations run
+ * once, in order, each in a transaction.
  *
  * The data directory is OBEYME_DATA_DIR, else Bash Cloud's persistent disk
  * (BASHCLOUD_DISK_PATH) when running there, else ./data.
+ *
+ * One company per installation is the normal case: one database in the data
+ * directory. With OBEYME_HOSTED=1 (a hosted ObeyMe where anyone can create a
+ * company account), every company gets its own folder under spaces/, with its
+ * own database, keys and backups, so one company's data never sits in another's
+ * file. A small directory database finds the right company from an email, a
+ * key or a link. The data that was in the data directory before stays as the
+ * company "main".
  */
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, chmodSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { mkdirSync, chmodSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
 
 // Everything this server writes (database, keys) is readable by its own user only.
 process.umask(0o077);
 
-export const DATA_DIR = resolve(process.env.OBEYME_DATA_DIR || process.env.BASHCLOUD_DISK_PATH || "data");
-mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
-try { chmodSync(DATA_DIR, 0o700); } catch { /* best effort */ }
+export const ROOT_DIR = resolve(process.env.OBEYME_DATA_DIR || process.env.BASHCLOUD_DISK_PATH || "data");
+mkdirSync(ROOT_DIR, { recursive: true, mode: 0o700 });
+try { chmodSync(ROOT_DIR, 0o700); } catch { /* best effort */ }
 
-export const db = new DatabaseSync(join(DATA_DIR, "obeyme.db"));
-db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+/** Hosted: many companies, each in its own space, with open sign-up. */
+export const HOSTED = process.env.OBEYME_HOSTED === "1";
+
+interface Space { id: string; dir: string; db: DatabaseSync; cache: Map<string, unknown> }
+const spaces = new Map<string, Space>();
+const als = new AsyncLocalStorage<Space>();
+
+function openDb(file: string): DatabaseSync {
+  const d = new DatabaseSync(file);
+  d.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  return d;
+}
+function openSpace(id: string): Space {
+  const have = spaces.get(id);
+  if (have) return have;
+  const dir = id === "main" ? ROOT_DIR : join(ROOT_DIR, "spaces", id);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const sp: Space = { id, dir, db: openDb(join(dir, "obeyme.db")), cache: new Map() };
+  migrate(sp.db);
+  spaces.set(id, sp);
+  return sp;
+}
+
+/** The company space this request or job runs in ("main" unless hosted). */
+export const space = (): Space => als.getStore() ?? openSpace("main");
+export const spaceId = () => space().id;
+/** The current space's folder: its database, key files and backups. */
+export const dataDir = () => space().dir;
+/** Per-space memory for values worth keeping, such as loaded keys. */
+export const spaceCache = () => space().cache;
+/** The current space's database. */
+export const db: DatabaseSync = new Proxy({} as DatabaseSync, {
+  get(_t, k) { const d = space().db as any; const v = d[k]; return typeof v === "function" ? v.bind(d) : v; },
+});
+export const validSpaceId = (id: unknown): id is string => typeof id === "string" && (id === "main" || /^sp_[0-9a-f]{16}$/.test(id));
+export const spaceExists = (id: string) => validSpaceId(id) && (id === "main" || existsSync(join(ROOT_DIR, "spaces", id, "obeyme.db")));
+/** Runs fn inside a company's space; everything it awaits stays there. */
+export function inSpace<T>(id: string, fn: () => T): T {
+  if (!validSpaceId(id)) throw new Error("bad space");
+  return als.run(openSpace(id), fn);
+}
 
 /** Runs fn in one transaction: all of it happens, or none of it. */
 export function tx<T>(fn: () => T): T {
@@ -126,18 +175,20 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE invites ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;`,
 ];
 
-function migrate(): void {
-  db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
-  const done = new Set((db.prepare("SELECT version FROM schema_migrations").all() as { version: number }[]).map((r) => r.version));
+function migrate(d: DatabaseSync): void {
+  d.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+  const done = new Set((d.prepare("SELECT version FROM schema_migrations").all() as { version: number }[]).map((r) => r.version));
   MIGRATIONS.forEach((sql, i) => {
     if (done.has(i + 1)) return;
-    tx(() => {
-      db.exec(sql);
-      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(i + 1, new Date().toISOString());
-    });
+    d.exec("BEGIN IMMEDIATE");
+    try {
+      d.exec(sql);
+      d.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(i + 1, new Date().toISOString());
+      d.exec("COMMIT");
+    } catch (e) { d.exec("ROLLBACK"); throw e; }
   });
 }
-migrate();
+openSpace("main");
 
 export const now = () => new Date().toISOString();
 
@@ -149,3 +200,68 @@ export function setting<T>(key: string, fallback: T): T {
 export function setSetting(key: string, value: unknown): void {
   db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
 }
+
+// ---------- the directory (hosted only) ----------
+// Which space an email, a company key, an agent key or a link belongs to.
+// Only fingerprints of keys and links are kept here, never the keys.
+const directory = HOSTED ? openDb(join(ROOT_DIR, "directory.db")) : null;
+directory?.exec(`CREATE TABLE IF NOT EXISTS companies (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS lookup (kind TEXT NOT NULL, k TEXT NOT NULL, space_id TEXT NOT NULL, PRIMARY KEY (kind, k));
+  CREATE INDEX IF NOT EXISTS lookup_space ON lookup(space_id);
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+
+export type LookupKind = "email" | "ckey" | "join" | "reset" | "agent";
+export function lookup(kind: LookupKind, k: string): string | null {
+  if (!directory || !k) return null;
+  const r = directory.prepare("SELECT space_id FROM lookup WHERE kind = ? AND k = ?").get(kind, k) as { space_id: string } | undefined;
+  return r && spaceExists(r.space_id) ? r.space_id : null;
+}
+/** Every space: "main", then each company created here. */
+export function spaceIds(): string[] {
+  if (!directory) return ["main"];
+  return ["main", ...(directory.prepare("SELECT id FROM companies ORDER BY created_at").all() as { id: string }[]).map((r) => r.id).filter(spaceExists)];
+}
+export const companyCount = () => (directory ? (directory.prepare("SELECT COUNT(*) AS n FROM companies").get() as { n: number }).n : 0);
+export function createSpace(name: string): string {
+  if (!directory) throw new Error("not hosted");
+  const id = `sp_${randomBytes(8).toString("hex")}`;
+  openSpace(id);
+  directory.prepare("INSERT INTO companies (id, name, created_at) VALUES (?, ?, ?)").run(id, name, new Date().toISOString());
+  return id;
+}
+/** Runs fn in every space, one after another; a failure in one does not stop the others. */
+export function forEachSpace(fn: () => void, label = "job"): void {
+  for (const id of spaceIds()) { try { inSpace(id, fn); } catch (e) { console.error(`${label} (${id}):`, e); } }
+}
+/** Rebuilds the directory entries of the current space from its own database. */
+export function syncLookup(): void {
+  if (!directory) return;
+  const sp = space(), d = sp.db;
+  const rows: [LookupKind, string][] = [];
+  for (const r of d.prepare("SELECT email FROM users").all() as { email: string }[]) rows.push(["email", r.email]);
+  for (const r of d.prepare("SELECT email FROM invites WHERE expires_at > ?").all(new Date().toISOString()) as { email: string }[]) rows.push(["email", r.email]);
+  for (const r of d.prepare("SELECT key_hash FROM agents WHERE key_hash IS NOT NULL").all() as { key_hash: string }[]) rows.push(["agent", r.key_hash]);
+  const get = (key: string) => { const r = d.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined; try { return r ? JSON.parse(r.value) : null; } catch { return null; } };
+  for (const k of (get("company_keys") ?? []) as any[]) if (!k.revoked && !k.usedAt) rows.push(["ckey", k.hash]);
+  for (const r of (get("join_requests") ?? []) as any[]) if (r.status === "pending" || (r.status === "accepted" && !r.claimed)) rows.push(["join", r.tokenHash]);
+  for (const r of d.prepare("SELECT key FROM settings WHERE key LIKE 'reset:%'").all() as { key: string }[]) rows.push(["reset", r.key.slice(6)]);
+  directory.exec("BEGIN IMMEDIATE");
+  try {
+    directory.prepare("DELETE FROM lookup WHERE space_id = ?").run(sp.id);
+    const add = directory.prepare("INSERT OR IGNORE INTO lookup (kind, k, space_id) VALUES (?, ?, ?)");
+    for (const [kind, k] of rows) add.run(kind, k, sp.id);
+    directory.exec("COMMIT");
+  } catch (e) { directory.exec("ROLLBACK"); throw e; }
+}
+/** Settings for the whole installation (the licence), shared by every space. */
+export function rootSetting<T>(key: string, fallback: T): T {
+  if (!directory) return inSpace("main", () => setting(key, fallback));
+  const r = directory.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+  if (!r) return fallback;
+  try { return JSON.parse(r.value) as T; } catch { return fallback; }
+}
+export function setRootSetting(key: string, value: unknown): void {
+  if (!directory) return inSpace("main", () => setSetting(key, value));
+  directory.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+}
+if (directory) { for (const id of spaceIds()) inSpace(id, syncLookup); }

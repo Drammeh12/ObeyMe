@@ -2,6 +2,10 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.8.0, 28 November 2026
+- Hosted ObeyMe (`OBEYME_HOSTED=1`): anyone can create a company account from the front page, with no installation code. Each company gets its own space, with its own database, encryption key, receipt-signing key and backups, so one company's data never sits in another's file. Sign-in, invitations, company keys, reset links and agent keys find the right company by themselves. An email belongs to one company. Data from before stays as the company "main".
+- The front page tabs are now Sign in, Create account and Join your company, with "Create an account" and "Sign in" links between them.
+
 ## 0.7.0, 28 November 2026
 - Licences, optional: link an ObeyMe to the Bash Lucent Console with `OBEYME_LICENCE_URL` and `OBEYME_LICENCE_KEY`. It then checks in hourly with basic facts only (company name, version, where it runs, and counts of people, agents and today's requests).
 - A suspended licence, after its notice period, stops AI requests and agent actions. People can still sign in and read every record and receipt. A clear bar explains it, with "Check again" for owners and admins. If the console cannot be reached, nothing changes.

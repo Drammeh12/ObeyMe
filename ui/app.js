@@ -122,7 +122,7 @@
     root.querySelector(".card input")?.focus();
   }
   const authTabs = (active) => h("div", { class: "auth-tabs", role: "tablist" },
-    [["in", "Sign in", loginPage], ["join", "Join your company", () => joinPage()], ["reg", "Register your company", registerPage]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
+    [["in", "Sign in", loginPage], ["reg", "Create account", registerPage], ["join", "Join your company", () => joinPage()]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
   function demoLine() {
     const f = STATE && STATE.installation;
     return f && f.demo ? h("p", { class: "demo-line", role: "note" }, h("span", { class: "dot" }), "Demo workspace: use sample data only.") : null;
@@ -141,20 +141,22 @@
 
   // Registering the company: once per installation. The installation code stops a stranger claiming it first.
   function setupPage() {
-    authPage("Register your company", submitter(h("form", { class: "f" },
+    const hosted = !!(STATE && STATE.hosted);
+    authPage(hosted ? "Create your company account" : "Register your company", submitter(h("form", { class: "f" },
       field("Company name", input("company", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
       field("Company email", input("companyEmail", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
       h("div", { class: "two" }, field("Your name", input("name", { required: true, autocomplete: "name" })), field("Your work email", input("email", { type: "email", required: true, autocomplete: "email" }), "You sign in with this.")),
       field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      field("Installation code", input("code", { required: true, autocomplete: "off" }), "From your IT team: it is printed in the server's log when ObeyMe first starts."),
-      h("button", { class: "btn wide", type: "submit" }, "Register the company")), async (d) => {
+      hosted ? null : field("Installation code", input("code", { required: true, autocomplete: "off" }), "From your IT team: it is printed in the server's log when ObeyMe first starts."),
+      h("button", { class: "btn wide", type: "submit" }, hosted ? "Create account" : "Register the company"),
+      hosted ? h("p", { class: "forgot" }, "Already have an account? ", linkBtn("Sign in", loginPage)) : null), async (d) => {
       const r = await api("/api/setup", { method: "POST", body: d });
       keysPage(r.companyKeys, d.company, twoStepPage);
-    }), { lead: "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
+    }), { lead: hosted ? "Your company gets its own private space. You become its owner, and you can invite your colleagues after this." : "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
   }
   // "Register your company": one company per ObeyMe, so once it is registered this explains the way in.
   function registerPage() {
-    if (STATE.setup) return setupPage();
+    if (STATE.setup || STATE.hosted) return setupPage();
     const c = STATE.company;
     authPage(c ? `${c.name} is registered here` : "Register your company", h("div", {},
       c ? h("p", { text: `This ObeyMe belongs to ${c.name}. Each company has its own ObeyMe, so its records stay apart from everyone else's.` })
@@ -200,7 +202,8 @@
       field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
       field("Password", input("password", { type: "password", required: true, autocomplete: "current-password" })), code,
       h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Sign in"),
-      h("p", { class: "forgot" }, linkBtn("Forgot password?", forgotPage))), async (d) => {
+      h("p", { class: "forgot" }, linkBtn("Forgot password?", forgotPage)),
+      STATE.hosted ? h("p", { class: "forgot" }, "New to ObeyMe? ", linkBtn("Create an account", setupPage)) : null), async (d) => {
       const r = await api("/api/login", { method: "POST", body: d });
       if (r.twoStepNeeded) twoStepPage(); else boot();
     });

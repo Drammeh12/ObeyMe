@@ -14,7 +14,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, existsSync } from "node:fs";
 import { join, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CSP, SECURITY_HEADERS, json } from "./http.ts";
+import { CSP, SECURITY_HEADERS, json, cookies } from "./http.ts";
+import { HOSTED, inSpace, lookup, spaceExists, forEachSpace, companyCount } from "./db.ts";
+import { sha256 } from "./crypto.ts";
 import { gateway } from "./gateway.ts";
 import { api } from "./api.ts";
 import { setupCode } from "./auth.ts";
@@ -40,9 +42,18 @@ function staticFile(res: ServerResponse, path: string): void {
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://local");
   const path = url.pathname, method = req.method ?? "GET";
-  if (await gateway(req, res, path, method)) return;
+  // Hosted: an agent's key says which company it belongs to.
+  if (HOSTED && (path === "/v1" || path.startsWith("/v1/"))) {
+    const key = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim();
+    const sid = key ? lookup("agent", sha256(key)) : null;
+    if (await inSpace(sid ?? "main", () => gateway(req, res, path, method))) return;
+  } else if (await gateway(req, res, path, method)) return;
   if (await api(req, res, url, path, method)) return;
   if (path === "/health") return json(res, 200, { ok: true, version: VERSION });
+  if (path === "/.well-known/obeyme-receipt-key" && HOSTED) {
+    const sid = url.searchParams.get("company") || cookies(req).om_space || "main";
+    return inSpace(spaceExists(sid) ? sid : "main", () => json(res, 200, { keyId: receiptKeyId(), algorithm: "Ed25519", publicKey: receiptPublicPem() }, { "Cache-Control": "public, max-age=3600" }));
+  }
   if (path === "/.well-known/obeyme-receipt-key") return json(res, 200, { keyId: receiptKeyId(), algorithm: "Ed25519", publicKey: receiptPublicPem() }, { "Cache-Control": "public, max-age=3600" });
   if (method !== "GET" && method !== "HEAD") return json(res, 405, { error: "Method not allowed." });
   return staticFile(res, path);
@@ -54,15 +65,16 @@ export function start(port = Number(process.env.PORT) || 4700) {
   });
   server.headersTimeout = 65_000;
   server.requestTimeout = 120_000;
-  const timer = setInterval(() => { try { expireOld(); } catch (e) { console.error(e); } }, 60_000);
-  const backups = setInterval(() => { try { backup.due(); } catch (e) { console.error("backup:", e); } }, 3600_000);
+  const timer = setInterval(() => forEachSpace(expireOld, "expire"), 60_000);
+  const backups = setInterval(() => forEachSpace(backup.due, "backup"), 3600_000);
   backups.unref();
-  setTimeout(() => { try { backup.due(); } catch (e) { console.error("backup:", e); } }, 5_000).unref();
+  setTimeout(() => forEachSpace(backup.due, "backup"), 5_000).unref();
   timer.unref();
   licence.start()?.unref();
   server.listen(port, (process.env.OBEYME_HOST ?? "").trim() || undefined, () => {
     console.log(`ObeyMe v${VERSION} on http://localhost:${port}`);
-    const code = setupCode();
+    if (HOSTED) console.log(`  Hosted: anyone can create a company account; ${companyCount()} so far, each in its own space.`);
+    const code = HOSTED ? null : setupCode();
     if (code) console.log(`  No owner yet. Open the dashboard and use this one-time setup code: ${code}`);
     if (shield.connected()) console.log(`  Reporting security events to Lucent Shield at ${shield.target()}`);
     if (licence.enabled()) console.log(`  Licence checks with the Bash Lucent Console at ${licence.target()} (basic facts only, hourly)`);

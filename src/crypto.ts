@@ -13,10 +13,10 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, generateKeyPairSync, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { DATA_DIR } from "./db.ts";
+import { dataDir, spaceCache } from "./db.ts";
 
 function secretFile(name: string, make: () => string): string {
-  const file = join(DATA_DIR, name);
+  const file = join(dataDir(), name);
   if (!existsSync(file)) {
     writeFileSync(file, make(), { mode: 0o600 });
     try { chmodSync(file, 0o600); } catch { /* best effort */ }
@@ -24,14 +24,16 @@ function secretFile(name: string, make: () => string): string {
   return readFileSync(file, "utf8").trim();
 }
 
-let master: Buffer | null = null;
+// Keys are loaded once per company space (hosted ObeyMe has one set per company).
 function masterKey(): Buffer {
-  if (master) return master;
+  const have = spaceCache().get("master") as Buffer | undefined;
+  if (have) return have;
   const env = (process.env.OBEYME_DATA_KEY ?? "").trim();
   const b64 = env || secretFile("master.key", () => randomBytes(32).toString("base64"));
   const key = Buffer.from(b64, "base64");
   if (key.length !== 32) throw new Error("OBEYME_DATA_KEY must be 32 random bytes in base64 (openssl rand -base64 32).");
-  return (master = key);
+  spaceCache().set("master", key);
+  return key;
 }
 export const masterFromEnv = () => !!(process.env.OBEYME_DATA_KEY ?? "").trim();
 
@@ -105,12 +107,14 @@ export function checkPassword(password: string, stored: string | null): boolean 
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-let receiptKey: KeyObject | null = null;
 function receiptPrivate(): KeyObject {
-  if (receiptKey) return receiptKey;
+  const have = spaceCache().get("receipt") as KeyObject | undefined;
+  if (have) return have;
   const env = (process.env.OBEYME_RECEIPT_KEY ?? "").trim();
   const pem = env ? env.replace(/\\n/g, "\n") : secretFile("receipt.key", () => generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }) as string);
-  return (receiptKey = createPrivateKey(pem));
+  const k = createPrivateKey(pem);
+  spaceCache().set("receipt", k);
+  return k;
 }
 export function receiptPublicPem(): string {
   return createPublicKey(receiptPrivate()).export({ type: "spki", format: "pem" }) as string;

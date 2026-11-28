@@ -23,7 +23,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.7)
+## What works today (version 0.8)
 
 | | Status |
 |---|---|
@@ -116,6 +116,8 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
 | `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
+| `OBEYME_HOSTED` | `1` for a hosted ObeyMe where anyone can create a company account. Each company gets its own folder under `spaces/` with its own database, keys and backups. Data from before stays as the company "main" |
+| `OBEYME_MAX_COMPANIES` | With `OBEYME_HOSTED=1`, the most company accounts allowed (default 1000) |
 | `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |
 
 ## On Bash Cloud
@@ -125,6 +127,8 @@ Add the repository as a service. Bash Cloud recognises it (Node.js 22, `npm star
 It is light: about 115 MB of memory while running, under 0.5 MB of code, and roughly 1 KB of disk per AI request recorded (100,000 requests is about 100 MB). Bash Cloud's free month (512 MB of memory, 1 GB of disk) is enough to start.
 
 Bash Cloud runs in Johannesburg today, so ObeyMe there treats itself as outside Nigeria and refuses data above Level 1. That is right for trying it and for demonstrations (set `OBEYME_DEMO=1` to show every rule with made-up data). For personal, financial or government data, run it in Nigeria or on the organisation's own servers, and set `OBEYME_LOCATION` accordingly.
+
+For a public demonstration where visitors try ObeyMe themselves, set `OBEYME_HOSTED=1`: the front page then offers Sign in, Create account and Join your company, with no installation code, and every company is kept in its own space. A bank or agency still runs its own ObeyMe, in Nigeria or on its own servers, without this setting.
 
 ## With Lucent Shield
 

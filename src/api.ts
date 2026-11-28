@@ -3,8 +3,8 @@
  * Every change a person makes is recorded as a receipt with who made it.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { db, now, setting, setSetting } from "./db.ts";
-import { open, masterFromEnv, receiptKeyId } from "./crypto.ts";
+import { db, now, setting, setSetting, HOSTED, inSpace, lookup, spaceExists, syncLookup, createSpace, companyCount } from "./db.ts";
+import { open, masterFromEnv, receiptKeyId, sha256 } from "./crypto.ts";
 import { HttpError, json, readJson, clientIp, cookies, sameSite, sessionCookie, limiter, clean } from "./http.ts";
 import * as auth from "./auth.ts";
 import * as reg from "./registry.ts";
@@ -56,8 +56,36 @@ function overview() {
   };
 }
 
+// Hosted: which company a request belongs to. Signed-in requests carry it in a
+// cookie; sign-in, joining and resets find it from the email, key or link sent.
+const BY_BODY = new Set(["/api/login", "/api/password/forgot", "/api/invite/accept", "/api/join", "/api/join/status", "/api/password/reset"]);
+const MAX_COMPANIES = Number(process.env.OBEYME_MAX_COMPANIES || 1000);
 export async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, method: string): Promise<boolean> {
   if (!path.startsWith("/api/")) return false;
+  if (!HOSTED) return apiInner(req, res, url, path, method);
+  let sid: string | null = null;
+  if (method === "POST" && BY_BODY.has(path)) {
+    let b: any = {};
+    try { b = await readJson(req); } catch { /* the handler reports a bad body */ }
+    const email = clean(b.email, 254).toLowerCase();
+    if (path === "/api/join") sid = lookup("ckey", sha256(String(b.key ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")));
+    else if (path === "/api/join/status") sid = lookup("join", sha256(String(b.token ?? "")));
+    else if (path === "/api/password/reset") sid = lookup("reset", sha256(String(b.token ?? "")));
+    else sid = lookup("email", email);
+    if (!sid && path === "/api/join") return json(res, 403, { error: "That company key is not right, or it was already used. Ask your company for an invitation instead.", code: "bad_key" }), true;
+  } else {
+    const c = cookies(req).om_space;
+    if (c && spaceExists(c)) sid = c;
+  }
+  if (!sid) (req as any)._visitor = true;
+  return inSpace(sid ?? "main", async () => {
+    const out = await apiInner(req, res, url, path, method);
+    if (method !== "GET") { try { syncLookup(); } catch (e) { console.error("lookup:", e); } }
+    return out;
+  });
+}
+
+async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, path: string, method: string): Promise<boolean> {
   const ip = clientIp(req);
   try {
     if (!anyLimit(ip)) throw new HttpError(429, "Too many requests. Wait a minute.", "rate_limited");
@@ -65,20 +93,34 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
 
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
+      if (HOSTED && (req as any)._visitor) return json(res, 200, { hosted: true, setup: false, user: null, twoStepNeeded: false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: false, label: null }, company: null, version: VERSION }), true;
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, version: VERSION }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, hosted: HOSTED, version: VERSION }), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
-      if (b.company !== undefined && !auth.needsSetup()) throw new HttpError(409, "This installation already has an owner.", "already_set_up");
-      if (b.company !== undefined) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
-      const u = auth.createOwner(String(b.code ?? ""), String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
-      const o = b.company !== undefined ? auth.setOrg(String(b.company), String(b.companyEmail || b.email)) : null;
-      const keys = auth.newCompanyKeys(u);
-      issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe installation as its first owner${o ? ` for ${o.name}` : ""}, and ${keys.length} company keys were made.`, policy: "administration", actor: { id: u.id, email: u.email } });
-      const t = auth.startSession(u.id, ip, false);
-      return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: true, companyKeys: keys }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
+      if (b.company !== undefined && !auth.needsSetup() && !HOSTED) throw new HttpError(409, "This installation already has an owner.", "already_set_up");
+      if (b.company !== undefined || HOSTED) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
+      const register = (code: string) => {
+        const u = auth.createOwner(code, String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
+        const o = b.company !== undefined ? auth.setOrg(String(b.company), String(b.companyEmail || b.email)) : null;
+        const keys = auth.newCompanyKeys(u);
+        issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe ${HOSTED ? "company account" : "installation"} as its first owner${o ? ` for ${o.name}` : ""}, and ${keys.length} company keys were made.`, policy: "administration", actor: { id: u.id, email: u.email } });
+        const t = auth.startSession(u.id, ip, false);
+        if (HOSTED) syncLookup();
+        return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: true, companyKeys: keys }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
+      };
+      if (!HOSTED) return register(String(b.code ?? ""));
+      // Hosted: anyone can create a company account. Check everything first, then give it its own space.
+      const email = clean(b.email, 254).toLowerCase();
+      if (!auth.validEmail(email)) throw new HttpError(400, "Enter a valid email address.", "bad_email");
+      if (String(b.name ?? "").trim().length < 2) throw new HttpError(400, "Enter your name.", "bad_name");
+      auth.checkNewPassword(b.password);
+      if (lookup("email", email)) throw new HttpError(409, "There is already an ObeyMe account with that email. Sign in instead.", "exists");
+      if (companyCount() >= MAX_COMPANIES) throw new HttpError(503, "New company accounts are paused for now. Contact Bash Lucent.", "full");
+      const id = createSpace(clean(b.company, 120));
+      return inSpace(id, () => register(auth.setupCode()!));
     }
     if (method === "POST" && path === "/api/login") {
       const b = await readJson(req);

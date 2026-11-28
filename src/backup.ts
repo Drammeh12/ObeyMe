@@ -13,22 +13,24 @@
 import { gzipSync } from "node:zlib";
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, statSync, rmSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { db, DATA_DIR } from "./db.ts";
+import { db, dataDir } from "./db.ts";
 import { sealBytes } from "./crypto.ts";
 import { issue } from "./receipts.ts";
 
-export const DIR = join(DATA_DIR, "backups");
+const dirOf = () => join(dataDir(), "backups");
 const KEEP = 7;
 const NAME = /^obeyme-\d{4}-\d{2}-\d{2}T\d{6}Z\.obk$/;
 
 export interface Backup { name: string; size: number; at: string }
 
 export function list(): Backup[] {
+  const DIR = dirOf();
   if (!existsSync(DIR)) return [];
   return readdirSync(DIR).filter((n) => NAME.test(n)).sort().reverse().map((n) => { const st = statSync(join(DIR, n)); return { name: n, size: st.size, at: st.mtime.toISOString() }; });
 }
 
 export function make(by = "schedule"): Backup {
+  const DIR = dirOf();
   mkdirSync(DIR, { recursive: true, mode: 0o700 });
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z").replace(/^(\d{4})(\d{2})(\d{2})/, "$1-$2-$3");
   const name = `obeyme-${stamp}.obk`;
@@ -45,6 +47,7 @@ export function make(by = "schedule"): Backup {
 }
 
 export function path(name: string): string | null {
+  const DIR = dirOf();
   return NAME.test(name) && existsSync(join(DIR, name)) ? join(DIR, name) : null;
 }
 

@@ -17,7 +17,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify, constants } from "node:crypto";
 import { setting, setSetting } from "./db.ts";
 import { seal, open, sameText } from "./crypto.ts";
-import { HttpError, HTTPS, PUBLIC_URL, readCapped, cookies, sessionCookie, SECURITY_HEADERS, clean } from "./http.ts";
+import { HttpError, HTTPS, PUBLIC_URL, readCapped, cookies, sessionCookie, withSpaceCookie, SECURITY_HEADERS, clean } from "./http.ts";
 import * as auth from "./auth.ts";
 import { issue } from "./receipts.ts";
 import * as shield from "./shield.ts";
@@ -257,7 +257,7 @@ export async function callback(req: IncomingMessage, res: ServerResponse, url: U
     const twoStep = c.trustMfa && amr.some((m) => MFA.includes(m));
     const t = auth.startSession(user.id, ip, twoStep);
     if (twoStep) shield.loginOk(ip, email);
-    page(res, 200, "Signed in", `Welcome, ${user.name}.${twoStep ? "" : " One more step: your ObeyMe two-step code."}`, { "Set-Cookie": [clear, sessionCookie(t, auth.SESSION_SECONDS)] }, true);
+    page(res, 200, "Signed in", `Welcome, ${user.name}.${twoStep ? "" : " One more step: your ObeyMe two-step code."}`, { "Set-Cookie": withSpaceCookie([clear, sessionCookie(t, auth.SESSION_SECONDS)]) }, true);
   } catch (e) {
     const err = e instanceof HttpError ? e : new HttpError(500, "Something went wrong. It was recorded on the server.", "internal");
     if (!(e instanceof HttpError)) console.error("sso:", e);

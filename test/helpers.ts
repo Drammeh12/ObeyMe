@@ -66,10 +66,13 @@ export async function startObeyMe(extraEnv: Record<string, string> = {}) {
 }
 
 export function client(base: string) {
+  // Cookies by name (a hosted ObeyMe sets om_session and om_space together).
+  const jar = new Map<string, string>();
   let cookie = "";
   const call = async (path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) => {
     const r = await fetch(base + path, { method, headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...headers }, body: body !== undefined ? JSON.stringify(body) : undefined });
-    const set = r.headers.get("set-cookie"); if (set) cookie = set.split(";")[0];
+    for (const c of r.headers.getSetCookie()) { const [kv] = c.split(";"); const i = kv.indexOf("="); jar.set(kv.slice(0, i), kv.slice(i + 1)); }
+    cookie = [...jar].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("; ");
     const raw = await r.text(); let data: any = null; try { data = JSON.parse(raw); } catch { data = raw; }
     return { status: r.status, data, headers: r.headers };
   };
@@ -80,7 +83,7 @@ export function client(base: string) {
     if (r.status !== 200) throw new Error(JSON.stringify(r.data));
     return s.secret as string;
   };
-  return { call, twoStep, cookie: () => cookie };
+  return { call, twoStep, cookie: () => cookie, setCookie: (k: string, v: string) => { jar.set(k, v); cookie = [...jar].filter(([, x]) => x).map(([a, x]) => `${a}=${x}`).join("; "); } };
 }
 
 /** An agent calling the unified API with its key. */
