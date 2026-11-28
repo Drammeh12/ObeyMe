@@ -23,6 +23,7 @@ import * as shield from "./shield.ts";
 export const APPROVAL_HOURS = 24;
 export const MAX_DEPTH = 2;
 
+import * as licence from "./licence.ts";
 export const killed = () => setting<{ on: boolean; by?: string; at?: string; reason?: string }>("kill_switch", { on: false });
 
 // ---------------- delegation ----------------
@@ -207,9 +208,10 @@ export async function decide(aid: string, u: User, approve: boolean, note: strin
   const again = getAgent(a.id);
   const k = killed();
   const eff = again ? effectiveGrant(again, t, row.delegation_id) : { grant: null, why: "The agent no longer exists." } as any;
-  const stillOk = again && again.status === "active" && !k.on && !eff.why && eff.grant && eff.grant.mode !== "deny";
+  const lic = licence.suspended().on;
+  const stillOk = again && again.status === "active" && !k.on && !lic && !eff.why && eff.grant && eff.grant.mode !== "deny";
   if (!stillOk) {
-    const why = k.on ? "AI activity is stopped (kill switch)." : again?.status !== "active" ? `The agent is ${again?.status ?? "gone"}.` : eff.why ?? "The agent no longer has this tool.";
+    const why = k.on ? "AI activity is stopped (kill switch)." : lic ? "The ObeyMe licence is suspended." : again?.status !== "active" ? `The agent is ${again?.status ?? "gone"}.` : eff.why ?? "The agent no longer has this tool.";
     db.prepare("UPDATE actions SET status = 'rejected', reason = ?, done_at = ? WHERE id = ?").run(`Not run: ${why}`, now(), aid);
     issue({ kind: "action.blocked", decision: "DENY", reason: `Approved, but not run: ${why}`, policy: "recheck", agent: agentRef, action: { id: aid, tool: t.name, amount: row.amount, status: "rejected" } });
     return action(aid)!;

@@ -24,6 +24,7 @@ import { plan, allowedModel } from "./policy.ts";
 import { issue, reserveId, get as getReceipt } from "./receipts.ts";
 import * as install from "./location.ts";
 import { request as requestAction, action, createDelegation, revokeDelegation, killed } from "./actions.ts";
+import * as licence from "./licence.ts";
 import * as shield from "./shield.ts";
 
 const perAgent = limiter(Number(process.env.OBEYME_AGENT_RPM) || 120, 60_000);
@@ -46,6 +47,7 @@ function authenticate(req: IncomingMessage, res: ServerResponse): Agent | null {
   if (a.status === "paused") { fail(res, 403, `${a.name} is paused. Ask ${a.ownerName} or an administrator to resume it.`, "agent_paused"); return null; }
   const k = killed();
   if (k.on) { fail(res, 423, "AI activity is stopped for this organisation (kill switch). Nothing was sent anywhere.", "kill_switch"); return null; }
+  if (licence.suspended().on) { fail(res, 423, "This organisation's ObeyMe licence is suspended. Contact Bash Lucent. Nothing was sent anywhere.", "licence_suspended"); return null; }
   if (!perAgent(a.id)) { fail(res, 429, "This agent is sending too many requests. Slow down.", "rate_limited"); return null; }
   const day = today();
   const used = (db.prepare("SELECT requests FROM usage WHERE agent_id = ? AND day = ?").get(a.id, day) as any)?.requests ?? 0;

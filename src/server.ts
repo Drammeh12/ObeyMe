@@ -22,6 +22,7 @@ import { receiptPublicPem, receiptKeyId } from "./crypto.ts";
 import { expireOld } from "./actions.ts";
 import * as shield from "./shield.ts";
 import * as backup from "./backup.ts";
+import * as licence from "./licence.ts";
 
 import { VERSION } from "./version.ts";
 export { VERSION };
@@ -58,11 +59,13 @@ export function start(port = Number(process.env.PORT) || 4700) {
   backups.unref();
   setTimeout(() => { try { backup.due(); } catch (e) { console.error("backup:", e); } }, 5_000).unref();
   timer.unref();
+  licence.start()?.unref();
   server.listen(port, (process.env.OBEYME_HOST ?? "").trim() || undefined, () => {
     console.log(`ObeyMe v${VERSION} on http://localhost:${port}`);
     const code = setupCode();
     if (code) console.log(`  No owner yet. Open the dashboard and use this one-time setup code: ${code}`);
     if (shield.connected()) console.log(`  Reporting security events to Lucent Shield at ${shield.target()}`);
+    if (licence.enabled()) console.log(`  Licence checks with the Bash Lucent Console at ${licence.target()} (basic facts only, hourly)`);
   });
   const stop = () => { shield.flush().finally(() => { shield.close(); process.exit(0); }); };
   process.on("SIGTERM", stop);

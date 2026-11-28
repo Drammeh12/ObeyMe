@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const root = document.getElementById("root");
-  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null, JOINS = 0;
+  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null, JOINS = 0, LIC = null;
 
   // ---------- helpers ----------
   function h(tag, props, ...kids) {
@@ -280,10 +280,20 @@
       h("aside", { class: "side" }, brand(), nav, h("div", { class: "me" }, h("b", { text: ME.name }), `${ME.role[0].toUpperCase()}${ME.role.slice(1)}`)),
       h("main", {},
         KILL.on ? h("div", { class: "killbar", role: "alert" }, h("span", { text: `All AI activity is stopped${KILL.by ? ` by ${KILL.by}` : ""}: ${KILL.reason || ""}` }), killBtn) : null,
+        licenceBar(),
         notices(),
         JOINS && VIEW !== "settings" ? h("a", { class: "joinbar", href: "#settings" }, h("b", { text: `${JOINS} ${JOINS === 1 ? "person is" : "people are"} waiting to join.` }), " Review the request", JOINS === 1 ? "" : "s", " \u2192") : null,
         h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
         content, footer())));
+  }
+  // A suspended licence (from the Bash Lucent Console): AI stops, records stay open.
+  function licenceBar() {
+    const st = LIC && LIC.state;
+    if (!st || st.status !== "suspended") return null;
+    const why = st.reason ? ` Reason: ${st.reason}.` : "";
+    const again = CAN.manage ? h("button", { class: "btn small", text: "Check again", onclick: async () => { const r = await api("/api/licence/check", { method: "POST", body: {} }); LIC = r.licence; toast(LIC.suspended ? "Still suspended." : "The licence is active again."); render(); } }) : null;
+    if (LIC.suspended) return h("div", { class: "killbar", role: "alert" }, h("span", { text: `This ObeyMe licence is suspended, so AI requests and agent actions are refused.${why} You can still sign in and read every record. Contact Bash Lucent.` }), again);
+    return h("div", { class: "notice", role: "note" }, h("b", { text: "Licence notice. " }), `Bash Lucent will suspend this licence on ${new Date(st.effectiveAt).toLocaleString()}.${why} Contact Bash Lucent before then.`);
   }
   async function toggleKill() {
     if (KILL.on) { if (!confirm("Allow AI activity again?")) return; await api("/api/kill", { method: "POST", body: { on: false } }); toast("AI activity is allowed again."); return render(); }
@@ -295,7 +305,7 @@
   // ---------- overview ----------
   async function overview() {
     const o = await api("/api/overview");
-    KILL = o.kill; PENDING = o.pending;
+    KILL = o.kill; PENDING = o.pending; LIC = o.licence;
     const stat = (n, l, cls) => h("div", { class: `card stat ${cls || ""}` }, h("b", { class: "num", text: String(n) }), h("span", { text: l }));
     const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#7aa7ff"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#f87171"]];
     const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
@@ -319,7 +329,8 @@
         h("div", { class: "card" }, h("h2", { text: "Protection" }), h("dl", { class: "kv" },
           h("dt", { text: "Receipts" }), h("dd", { text: "Signed, linked, cannot be edited" }),
           h("dt", { text: "Prompts kept" }), h("dd", { text: { none: "Nothing", hash: "Fingerprints only", redacted: "Copies with personal details hidden, sealed" }[o.sovereignty.logging] }),
-          h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
+          h("dt", { text: "Licence" }), h("dd", { text: s.licence && s.licence.enabled ? `Checks in hourly with the Bash Lucent Console at ${s.licence.target}, sending only basic facts (company name, version, where it runs, and counts of people, agents and today's requests).` : "Not linked to a licence console. ObeyMe contacts no one." }),
+        h("dt", { text: "Master key" }), h("dd", { text: o.sovereignty.keyFromEnv ? "Set by your operators" : "A file on this server (set OBEYME_DATA_KEY for stronger protection)" }),
           h("dt", { text: "Lucent Shield" }), h("dd", { text: o.shield.connected ? `Reporting to ${o.shield.target}` : "Not connected" }),
           h("dt", { text: "Paused agents" }), h("dd", { text: String(o.agents.paused) }), h("dt", { text: "Revoked agents" }), h("dd", { text: String(o.agents.revoked) }))))), "Overview", "Every AI request and agent action in your organisation, checked against your rules.");
   }
@@ -715,7 +726,7 @@
   const VIEWS = { overview, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
-      if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; }
+      if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; LIC = o.licence; }
       await VIEWS[VIEW]();
     } catch (e) { if (ME) toast(e.message, true); }
   }

@@ -23,7 +23,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.6)
+## What works today (version 0.7)
 
 | | Status |
 |---|---|
@@ -116,6 +116,7 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
 | `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
+| `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |
 
 ## On Bash Cloud
 
@@ -128,6 +129,26 @@ Bash Cloud runs in Johannesburg today, so ObeyMe there treats itself as outside 
 ## With Lucent Shield
 
 In Lucent Shield, add ObeyMe as an asset, open its card, choose "Connect your app" and make a key. Set `LUCENT_SHIELD_URL` and `LUCENT_SHIELD_APP_KEY` where ObeyMe runs. Lucent Shield then receives counts of unknown agent keys, refused actions and provider failures (never prompts, answers, keys or tool inputs), and its Detective opens incidents for key guessing and probing.
+
+## Licences: the Bash Lucent Console
+
+The console is a separate small app in `console/`, where Bash Lucent manages ObeyMe licences. It never sees or uses an organisation's ObeyMe.
+
+- **One administrator, once.** Only the email in `CONSOLE_ADMIN_EMAIL` can register, and only with the one-time setup code printed in the console's log. After that, registration is closed for good. Two-step login is required.
+- **Licence keys.** Add an organisation and the console makes its licence key (shown once). The organisation sets `OBEYME_LICENCE_URL` (the console's address) and `OBEYME_LICENCE_KEY` and restarts ObeyMe.
+- **Basic facts only.** Once an hour ObeyMe sends its company name, version, where it runs, whether it is a demo, and counts of people, active agents and today's AI requests. Never prompts, answers, receipts, keys or names of people.
+- **Suspend and reinstate.** A suspension gives a reason and a notice period (3 days by default). From then, that ObeyMe refuses AI requests and agent actions; its people can still sign in and read every record and receipt. Reinstating lifts it at the next check-in, or straight away when an owner presses "Check again".
+- **If the console is unreachable, nothing changes.** ObeyMe keeps working on its last known licence state.
+
+Run it as a second service: start command `npm run console`, with these settings:
+
+| Setting | Meaning |
+|---|---|
+| `CONSOLE_ADMIN_EMAIL` | The one email allowed to register as administrator. Required |
+| `CONSOLE_DATA_DIR` | Where its database lives (default `./console-data`, or Bash Cloud's disk) |
+| `CONSOLE_PUBLIC_URL` | Its public address; https sets Secure cookies and HSTS |
+| `TRUST_PROXY` | `1` behind Bash Cloud or another reverse proxy |
+| `PORT` | Port (default 4710) |
 
 ## Tests
 

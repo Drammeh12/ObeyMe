@@ -10,6 +10,7 @@ import * as auth from "./auth.ts";
 import * as reg from "./registry.ts";
 import { issue, list as listReceipts, get as getReceipt, verifyChain, exportAll } from "./receipts.ts";
 import { actionsList, action, decide, delegations, revokeDelegation, killed } from "./actions.ts";
+import * as licence from "./licence.ts";
 import * as shield from "./shield.ts";
 import * as install from "./location.ts";
 import * as backup from "./backup.ts";
@@ -48,6 +49,7 @@ function overview() {
       keyFromEnv: masterFromEnv(), logging: setting("logging", "hash"),
     },
     kill: killed(),
+    licence: { enabled: licence.enabled(), state: licence.state(), suspended: licence.suspended().on },
     receipts: (db.prepare("SELECT COUNT(*) AS n FROM receipts").get() as any).n,
     shield: { connected: shield.connected(), target: shield.target() },
     recent: listReceipts({ limit: 8 }).map((x) => ({ id: x.id, at: x.body.at, kind: x.body.kind, decision: x.body.decision, reason: x.body.reason, agent: x.body.agent?.name ?? null })),
@@ -373,7 +375,13 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
       issue({ kind: on ? "kill.on" : "kill.off", decision: "RECORD", reason: on ? `${w.user.name} stopped all AI activity: ${reason}` : `${w.user.name} allowed AI activity again.`, policy: "kill-switch", actor: actor(w) });
       return json(res, 200, { kill: killed() }), true;
     }
-    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() } }), true;
+    if (path === "/api/licence/check" && method === "POST") {
+      need(w, "manage");
+      if (!licence.enabled()) throw new HttpError(400, "This ObeyMe is not linked to a licence console.", "no_licence");
+      await licence.checkIn();
+      return json(res, 200, { licence: { enabled: true, state: licence.state(), suspended: licence.suspended().on } }), true;
+    }
+    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
     if (path === "/api/settings" && method === "PUT") {
       need(w, "manage");
       const b = await readJson(req);
