@@ -4,7 +4,9 @@
  * - The first account (the owner) can only be created with the one-time setup
  *   code printed when the server starts with no accounts, or set in
  *   OBEYME_SETUP_CODE. Nobody who merely reaches the page can claim it.
- * - Everyone else joins by an invitation link from an owner or admin.
+ * - Everyone else joins by an invitation (a link and a short code), or asks to
+ *   join with their work email and a single-use company key, which an owner or
+ *   admin accepts or declines. Accepted people start as viewers.
  * - Two-step login (an authenticator app) is required for everyone. Until it is
  *   set up, a session can do nothing except set it up.
  * - Sessions last 12 hours, are stored as hashes, and use a SameSite=Strict,
@@ -193,24 +195,183 @@ export function confirmTwoStep(u: User, code: string, tokenHash: string): string
 }
 
 // ---- invitations ----
-export function invite(email: string, name: string, role: Role, by: User): string {
+// An invitation is a link plus a short code. The person opens the link, enters
+// their email and the code, chooses a password and joins with the invited role.
+export function invite(email: string, name: string, role: Role, by: User): { token: string; code: string } {
   const e = email.trim().toLowerCase();
   if (!validEmail(e)) throw new HttpError(400, "Enter a valid email address.", "bad_email");
   if (!ROLES.includes(role)) throw new HttpError(400, "Choose a role.", "bad_role");
   if (role === "owner" && by.role !== "owner") throw new HttpError(403, "Only an owner can invite another owner.", "forbidden");
   if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "That person already has an account.", "exists");
   const t = token("omi_", 24);
+  const raw = randomCode(8);
+  const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
   db.prepare("DELETE FROM invites WHERE email = ?").run(e);
-  db.prepare("INSERT INTO invites (token_hash, email, name, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?, ?)").run(sha256(t), e, clip(name, 80), role, by.id, new Date(Date.now() + 72 * 3600_000).toISOString());
-  return t;
+  db.prepare("INSERT INTO invites (token_hash, email, name, role, created_by, expires_at, code_hash) VALUES (?, ?, ?, ?, ?, ?, ?)").run(sha256(t), e, clip(name, 80), role, by.id, new Date(Date.now() + 72 * 3600_000).toISOString(), sha256(normCode(code)));
+  return { token: t, code };
 }
 const clip = (s: string, n: number) => String(s ?? "").trim().slice(0, n);
-export function acceptInvite(t: string, password: string, ip: string): { token: string; user: User } {
+export function acceptInvite(t: string, email: string, code: string, password: string, ip: string): { token: string; user: User } {
   const r = db.prepare("SELECT * FROM invites WHERE token_hash = ?").get(sha256(String(t))) as any;
   if (!r || Date.parse(r.expires_at) < Date.now()) throw new HttpError(404, "This invitation is not valid any more. Ask for a new one.", "bad_invite");
   if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button to join.", "sso_only");
+  const okEmail = String(email ?? "").trim().toLowerCase() === r.email;
+  const okCode = !!r.code_hash && sameText(sha256(normCode(code)), r.code_hash);
+  if (!okEmail || !okCode) throw new HttpError(403, "That email or invitation code does not match this invitation.", "bad_invite_code");
   const u = insertUser(r.email, r.name || r.email.split("@")[0], r.role, password);
   db.prepare("DELETE FROM invites WHERE token_hash = ?").run(r.token_hash);
   return { token: startSession(u.id, ip, false), user: u };
 }
 export const invites = () => db.prepare("SELECT email, name, role, expires_at FROM invites WHERE expires_at > ? ORDER BY expires_at DESC").all(now()) as any[];
+
+// ---- the organisation, company keys and join requests ----
+// A company registers once (its name and business email) and gets two long
+// company keys. A member of staff who has a key asks to join with their own
+// work email; the key is used up at once, and an owner or admin accepts or
+// declines the request. Accepted people start as viewers; an admin gives them
+// the role they need. With no keys left, people are invited instead.
+const PUBLIC_MAIL = new Set(["gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "yandex.com", "mail.com", "gmx.com", "zoho.com"]);
+export interface Org { name: string; email: string; domain: string | null; createdAt: string }
+export const org = (): Org | null => setting<Org | null>("org", null);
+export function setOrg(name: string, email: string): Org {
+  const n = clip(name, 120);
+  const e = String(email ?? "").trim().toLowerCase();
+  if (n.length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company");
+  if (!validEmail(e)) throw new HttpError(400, "Enter your company's business email.", "bad_company_email");
+  const d = e.split("@")[1];
+  const o: Org = { name: n, email: e, domain: PUBLIC_MAIL.has(d) ? null : d, createdAt: now() };
+  setSetting("org", o);
+  return o;
+}
+
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I, so codes can be read aloud
+const randomCode = (n: number) => { const b = randomBytes(n); let s = ""; for (let i = 0; i < n; i++) s += ALPHABET[b[i] % 32]; return s; };
+const normCode = (k: string) => String(k ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+interface StoredKey { id: string; hash: string; ends: string; createdAt: string; createdBy: string; revoked: boolean; usedAt: string | null; usedBy: string | null }
+/** 25 random characters (about 125 bits): far too many to guess. */
+function newKey(): string { const s = randomCode(25); return `OBEY-${s.slice(0, 5)}-${s.slice(5, 10)}-${s.slice(10, 15)}-${s.slice(15, 20)}-${s.slice(20, 25)}`; }
+const storedKeys = (): StoredKey[] => setting<StoredKey[]>("company_keys", []);
+/** Two new company keys; every older unused key stops working. Shown once, never stored in the clear. */
+export function newCompanyKeys(by: User, n = 2): string[] {
+  const keys = Array.from({ length: n }, newKey);
+  const old = storedKeys().map((k) => (k.usedAt ? k : { ...k, revoked: true }));
+  const fresh = keys.map((k) => ({ id: newId("key"), hash: sha256(normCode(k)), ends: k.slice(-5), createdAt: now(), createdBy: by.name, revoked: false, usedAt: null, usedBy: null }));
+  setSetting("company_keys", [...fresh, ...old].slice(0, 40));
+  return keys;
+}
+/** The current keys (unused or used), never their values. */
+export const companyKeys = () => storedKeys().filter((k) => !k.revoked).slice(0, 10).map(({ hash, ...k }) => k);
+export function revokeCompanyKey(keyId: string): void {
+  const list = storedKeys();
+  const k = list.find((x) => x.id === keyId && !x.revoked && !x.usedAt);
+  if (!k) throw new HttpError(404, "No such unused key.", "not_found");
+  k.revoked = true;
+  setSetting("company_keys", list);
+}
+
+interface JoinRequest { id: string; email: string; name: string; passHash: string; keyEnds: string; at: string; status: "pending" | "accepted" | "declined"; tokenHash: string; decidedBy: string | null; decidedAt: string | null; claimed: boolean; userId: string | null }
+const requests = (): JoinRequest[] => setting<JoinRequest[]>("join_requests", []);
+const saveRequests = (l: JoinRequest[]) => setSetting("join_requests", l.slice(0, 200));
+export const joinRequests = () => requests().filter((r) => r.status === "pending").map(({ passHash, tokenHash, ...r }) => r);
+export const pendingRequests = () => requests().filter((r) => r.status === "pending").length;
+
+/** A member of staff asks to join with their work email and a company key. The key is used up at once. */
+export function requestToJoin(email: string, name: string, password: string, key: string): { token: string; request: { id: string; email: string } } {
+  const o = org();
+  if (!o) throw new HttpError(400, "This company has not been registered yet.", "no_company");
+  if (setting<any>("sso", null)?.ssoOnly) throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button.", "sso_only");
+  const e = String(email ?? "").trim().toLowerCase();
+  if (!validEmail(e)) throw new HttpError(400, "Enter a valid email address.", "bad_email");
+  if (o.domain && e.split("@")[1] !== o.domain) throw new HttpError(403, `Use your work email at @${o.domain}.`, "wrong_domain");
+  const n = clip(name, 80);
+  if (n.length < 2) throw new HttpError(400, "Enter your name.", "bad_name");
+  const passHash = hashPassword(checkNewPassword(password));
+  if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "There is already an account with that email. Sign in instead.", "exists");
+  if (requests().some((r) => r.email === e && r.status === "pending")) throw new HttpError(409, "A request to join with that email is already waiting for approval.", "already_waiting");
+  const keys = storedKeys();
+  const k = keys.find((x) => !x.revoked && !x.usedAt && x.hash === sha256(normCode(key)));
+  if (!k) throw new HttpError(403, "That company key is not right, or it was already used. Ask your company for an invitation instead.", "bad_key");
+  k.usedAt = now(); k.usedBy = e;
+  setSetting("company_keys", keys);
+  const t = token("omj_", 24);
+  const r: JoinRequest = { id: newId("req"), email: e, name: n, passHash, keyEnds: k.ends, at: now(), status: "pending", tokenHash: sha256(t), decidedBy: null, decidedAt: null, claimed: false, userId: null };
+  saveRequests([r, ...requests()]);
+  return { token: t, request: { id: r.id, email: e } };
+}
+/** An owner or admin accepts or declines a request. Accepted people become viewers. */
+export function decideJoin(reqId: string, accept: boolean, by: User): { request: { email: string; name: string }; user: User | null } {
+  const list = requests();
+  const r = list.find((x) => x.id === reqId && x.status === "pending");
+  if (!r) throw new HttpError(404, "No such request waiting.", "not_found");
+  let u: User | null = null;
+  if (accept) {
+    if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(r.email)) throw new HttpError(409, "There is already an account with that email.", "exists");
+    const uid = newId("usr");
+    db.prepare("INSERT INTO users (id, email, name, role, pass_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(uid, r.email, r.name, "viewer", r.passHash, now());
+    u = userById(uid);
+    r.userId = uid;
+  }
+  r.status = accept ? "accepted" : "declined"; r.decidedBy = by.name; r.decidedAt = now(); r.passHash = "";
+  saveRequests(list);
+  return { request: { email: r.email, name: r.name }, user: u };
+}
+/** The person who asked checks their request; once accepted, they are signed in (once). */
+export function joinStatus(t: string, ip: string): { status: string; token?: string; user?: User } {
+  const h = sha256(String(t ?? ""));
+  const list = requests();
+  const r = list.find((x) => x.tokenHash === h);
+  if (!r || Date.now() - Date.parse(r.at) > 7 * 86400_000) return { status: "unknown" };
+  if (r.status !== "accepted" || !r.userId) return { status: r.status };
+  if (r.claimed) return { status: "accepted" };
+  r.claimed = true;
+  saveRequests(list);
+  const u = userById(r.userId);
+  if (!u || u.disabled) return { status: "declined" };
+  return { status: "accepted", token: startSession(u.id, ip, false), user: u };
+}
+
+// ---- forgotten passwords ----
+const RESET_FAIL = "Those details do not match. Check them, or ask your ObeyMe owner or admin for a reset link.";
+/** Self-service: the authenticator code and one recovery code together prove it is the person.
+ *  Both are checked before either is used up. */
+export function resetWithCodes(email: string, authCode: string, recovery: string, password: string): User {
+  const r = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email ?? "").trim().toLowerCase()) as any;
+  const a = String(authCode ?? "").trim(), rc = String(recovery ?? "").trim();
+  if (!r || r.disabled || !r.totp_secret || !r.pass_hash || !/^\d{6}$/.test(a) || !rc || /^\d{6}$/.test(rc)) throw new HttpError(400, RESET_FAIL, "reset_failed");
+  const next = checkNewPassword(password);
+  const step = verifyCode(open(r.totp_secret, `totp:${r.id}`), a, r.totp_last_step);
+  const list: string[] = JSON.parse(r.recovery);
+  const h = hashRecovery(rc);
+  if (step === null || !list.includes(h)) throw new HttpError(400, RESET_FAIL, "reset_failed");
+  db.prepare("UPDATE users SET pass_hash = ?, totp_last_step = ?, recovery = ? WHERE id = ?").run(hashPassword(next), step, JSON.stringify(list.filter((x) => x !== h)), r.id);
+  endAllSessions(r.id);
+  return toUser(r);
+}
+/** An owner or admin makes a one-time reset link (24 hours) for a member of staff. */
+export function resetLink(target: User, by: User): string {
+  if (target.role === "owner" && by.role !== "owner") throw new HttpError(403, "Only an owner can reset an owner's password.", "forbidden");
+  if (target.company && !target.password) throw new HttpError(400, "This person signs in with the company login, so they have no ObeyMe password.", "no_password");
+  const t = token("omr_", 24);
+  for (const k of (db.prepare("SELECT key FROM settings WHERE key LIKE 'reset:%'").all() as { key: string }[])) {
+    const v = setting<any>(k.key, null);
+    if (!v || v.uid === target.id || Date.parse(v.expires) < Date.now()) db.prepare("DELETE FROM settings WHERE key = ?").run(k.key);
+  }
+  setSetting(`reset:${sha256(t)}`, { uid: target.id, by: by.id, expires: new Date(Date.now() + 24 * 3600_000).toISOString() });
+  return t;
+}
+/** Using a reset link. If the person has two-step login, their authenticator code is needed too,
+ *  so whoever made the link cannot take over the account. */
+export function useResetLink(t: string, password: string, code: string): User {
+  const key = `reset:${sha256(String(t ?? ""))}`;
+  const v = setting<any>(key, null);
+  if (!v || Date.parse(v.expires) < Date.now()) throw new HttpError(404, "This reset link is not valid any more. Ask for a new one.", "bad_reset");
+  const r = db.prepare("SELECT * FROM users WHERE id = ?").get(v.uid) as any;
+  if (!r || r.disabled) throw new HttpError(404, "This reset link is not valid any more. Ask for a new one.", "bad_reset");
+  const next = checkNewPassword(password);
+  if (r.totp_secret) checkSecondFactor(r, String(code ?? ""));
+  db.prepare("UPDATE users SET pass_hash = ? WHERE id = ?").run(hashPassword(next), r.id);
+  db.prepare("DELETE FROM settings WHERE key = ?").run(key);
+  endAllSessions(r.id);
+  return toUser(r);
+}

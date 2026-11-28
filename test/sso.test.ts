@@ -207,12 +207,12 @@ test("company sign-in: setup, invitations, two-step, refusals and tampered token
 
   // Requiring company sign-in: password users stop, owners keep theirs as the way in.
   const viewer = client(om.base);
-  const link = (await owner.call("/api/members/invite", "POST", { email: "pw@kolabank.ng", name: "Pw User", role: "viewer" })).data.link;
-  assert.equal((await viewer.call("/api/invite/accept", "POST", { token: link.split("=")[1], password: "Viewer-Long-Password-1" })).status, 200);
+  const inv = (await owner.call("/api/members/invite", "POST", { email: "pw@kolabank.ng", name: "Pw User", role: "viewer" })).data;
+  assert.equal((await viewer.call("/api/invite/accept", "POST", { token: inv.link.split("=")[1], email: "pw@kolabank.ng", code: inv.code, password: "Viewer-Long-Password-1" })).status, 200);
   await owner.call("/api/sso/config", "PUT", { issuer: idp.state.issuer, clientId: CLIENT_ID, domains: "kolabank.ng", ssoOnly: true });
   assert.equal((await client(om.base).call("/api/login", "POST", { email: "pw@kolabank.ng", password: "Viewer-Long-Password-1" })).data.code, "sso_only");
-  const link2 = (await owner.call("/api/members/invite", "POST", { email: "late@kolabank.ng", name: "Late", role: "viewer" })).data.link;
-  assert.equal((await client(om.base).call("/api/invite/accept", "POST", { token: link2.split("=")[1], password: "Late-Long-Password-12" })).data.code, "sso_only");
+  const inv2 = (await owner.call("/api/members/invite", "POST", { email: "late@kolabank.ng", name: "Late", role: "viewer" })).data;
+  assert.equal((await client(om.base).call("/api/invite/accept", "POST", { token: inv2.link.split("=")[1], email: "late@kolabank.ng", code: inv2.code, password: "Late-Long-Password-12" })).data.code, "sso_only");
   // (The owner's newest codes are used up above, so the password passing and a code being asked for shows the way in is open.)
   assert.equal((await client(om.base).call("/api/login", "POST", { email: "owner@kolabank.ng", password: "Owner-Long-Password-1" })).data.code, "code_needed");
 

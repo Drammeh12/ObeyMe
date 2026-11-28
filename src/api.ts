@@ -64,15 +64,19 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, version: VERSION }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, version: VERSION }), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
+      if (b.company !== undefined && !auth.needsSetup()) throw new HttpError(409, "This installation already has an owner.", "already_set_up");
+      if (b.company !== undefined) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
       const u = auth.createOwner(String(b.code ?? ""), String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
-      issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe installation as its first owner.`, policy: "administration", actor: { id: u.id, email: u.email } });
+      const o = b.company !== undefined ? auth.setOrg(String(b.company), String(b.companyEmail || b.email)) : null;
+      const keys = auth.newCompanyKeys(u);
+      issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe installation as its first owner${o ? ` for ${o.name}` : ""}, and ${keys.length} company keys were made.`, policy: "administration", actor: { id: u.id, email: u.email } });
       const t = auth.startSession(u.id, ip, false);
-      return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
+      return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: true, companyKeys: keys }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
     }
     if (method === "POST" && path === "/api/login") {
       const b = await readJson(req);
@@ -96,9 +100,49 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     if (method === "POST" && path === "/api/invite/accept") {
       if (!loginLimit(`invite:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
-      const r = auth.acceptInvite(String(b.token ?? ""), String(b.password ?? ""), ip);
+      const r = auth.acceptInvite(String(b.token ?? ""), String(b.email ?? ""), String(b.code ?? ""), String(b.password ?? ""), ip);
       issue({ kind: "admin.member-joined", decision: "RECORD", reason: `${r.user.name} accepted an invitation as ${r.user.role}.`, policy: "administration", actor: { id: r.user.id, email: r.user.email } });
       return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
+    }
+
+    if (method === "POST" && path === "/api/join") {
+      const b = await readJson(req);
+      const email = clean(b.email, 254).toLowerCase();
+      if (!loginLimit(`join:${ip}`) || !loginLimit(`join:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      try {
+        const r = auth.requestToJoin(email, String(b.name ?? ""), String(b.password ?? ""), String(b.key ?? ""));
+        issue({ kind: "admin.join-requested", decision: "RECORD", reason: `${email} asked to join with a company key; the key was used up and the request waits for an owner or admin.`, policy: "administration", actor: { id: r.request.id, email } });
+        return json(res, 201, { requestToken: r.token, status: "pending" }), true;
+      } catch (e) {
+        if (e instanceof HttpError && e.code === "bad_key") shield.loginFailed(ip, email);
+        throw e;
+      }
+    }
+    if (method === "POST" && path === "/api/join/status") {
+      if (!anyLimit(`joinstatus:${ip}`)) throw new HttpError(429, "Too many requests. Wait a minute.", "rate_limited");
+      const r = auth.joinStatus(String((await readJson(req)).token ?? ""), ip);
+      if (r.token && r.user) return json(res, 200, { status: "accepted", user: reg.publicUser(r.user), twoStepNeeded: true }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
+      return json(res, 200, { status: r.status }), true;
+    }
+    if (method === "POST" && path === "/api/password/forgot") {
+      const b = await readJson(req);
+      const email = clean(b.email, 254).toLowerCase();
+      if (!loginLimit(`reset:${ip}`) || !loginLimit(`reset:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      try {
+        const u = auth.resetWithCodes(email, String(b.code ?? ""), String(b.recovery ?? ""), String(b.password ?? ""));
+        issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} reset their password with their authenticator and a recovery code; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
+        return json(res, 200, { ok: true }), true;
+      } catch (e) {
+        if (e instanceof HttpError && e.code === "reset_failed") shield.loginFailed(ip, email);
+        throw e;
+      }
+    }
+    if (method === "POST" && path === "/api/password/reset") {
+      if (!loginLimit(`resetlink:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      const u = auth.useResetLink(String(b.token ?? ""), String(b.password ?? ""), String(b.code ?? ""));
+      issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} set a new password with a reset link; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
+      return json(res, 200, { ok: true }), true;
     }
 
     // ---------- signed in ----------
@@ -128,7 +172,7 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
       record(w, "admin.password-changed", `${w.user.name} changed their password; their other sessions were ended.`);
       return json(res, 200, { ok: true }), true;
     }
-    if (method === "GET" && path === "/api/me") return json(res, 200, { user: reg.publicUser(w.user), can: Object.fromEntries((["view", "approve", "audit", "manage", "members"] as auth.Perm[]).map((p) => [p, auth.can(w.user.role, p)])) }), true;
+    if (method === "GET" && path === "/api/me") return json(res, 200, { user: reg.publicUser(w.user), can: Object.fromEntries((["view", "approve", "audit", "manage", "members"] as auth.Perm[]).map((p) => [p, auth.can(w.user.role, p)])), joinRequests: auth.can(w.user.role, "members") ? auth.pendingRequests() : 0 }), true;
     if (method === "GET" && path === "/api/overview") return json(res, 200, overview()), true;
 
     // ---------- providers and models ----------
@@ -359,13 +403,52 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     if (path === "/api/sso/test" && method === "POST") { need(w, "members"); return json(res, 200, await sso.test((await readJson(req)).issuer)), true; }
 
     // ---------- members ----------
-    if (path === "/api/members" && method === "GET") { need(w, "members"); return json(res, 200, { members: auth.users().map(reg.publicUser), invites: auth.invites(), roles: auth.ROLE_TEXT }), true; }
+    if (path === "/api/members" && method === "GET") { need(w, "members"); return json(res, 200, { members: auth.users().map(reg.publicUser), invites: auth.invites(), requests: auth.joinRequests(), roles: auth.ROLE_TEXT }), true; }
+    const jr = path.match(/^\/api\/members\/requests\/(req_[0-9a-f]{20})$/);
+    if (jr && method === "POST") {
+      need(w, "members");
+      const accept = !!(await readJson(req)).accept;
+      const r = auth.decideJoin(jr[1], accept, w.user);
+      record(w, accept ? "admin.join-accepted" : "admin.join-declined", `${w.user.name} ${accept ? "accepted" : "declined"} ${r.request.name} (${r.request.email})${accept ? " as a viewer" : ""}.`);
+      return json(res, 200, { ok: true, member: r.user ? reg.publicUser(r.user) : null }), true;
+    }
     if (path === "/api/members/invite" && method === "POST") {
       need(w, "members");
       const b = await readJson(req);
       const t = auth.invite(String(b.email ?? ""), String(b.name ?? ""), b.role, w.user);
       record(w, "admin.invited", `${w.user.name} invited ${clean(b.email, 254)} as ${b.role}.`);
-      return json(res, 201, { link: `/#invite=${t}`, note: "Send this link to the person. It works once, for 72 hours." }), true;
+      return json(res, 201, { link: `/#invite=${t.token}`, code: t.code, note: "Send the link and the code to the person. They open the link, enter their email and the code, and join. It works once, for 72 hours." }), true;
+    }
+    if (path === "/api/company" && method === "GET") { need(w, "members"); return json(res, 200, { company: auth.org(), keys: auth.companyKeys() }), true; }
+    if (path === "/api/company" && method === "PUT") {
+      need(w, "members");
+      if (w.user.role !== "owner") throw new HttpError(403, "Only an owner can change the company's details.", "forbidden");
+      const b = await readJson(req);
+      const o = auth.setOrg(String(b.name ?? ""), String(b.email ?? ""));
+      record(w, "admin.company-changed", `${w.user.name} set the company to ${o.name} (${o.email}).`);
+      return json(res, 200, { company: o }), true;
+    }
+    if (path === "/api/company/keys" && method === "POST") {
+      need(w, "members");
+      const keys = auth.newCompanyKeys(w.user);
+      record(w, "admin.company-keys", `${w.user.name} made ${keys.length} new company keys; every older unused key stopped working.`);
+      return json(res, 201, { keys }), true;
+    }
+    const ck = path.match(/^\/api\/company\/keys\/(key_[0-9a-f]{20})$/);
+    if (ck && method === "DELETE") {
+      need(w, "members");
+      auth.revokeCompanyKey(ck[1]);
+      record(w, "admin.company-key-revoked", `${w.user.name} switched off a company key.`);
+      return json(res, 200, { ok: true }), true;
+    }
+    const rs = path.match(/^\/api\/members\/(usr_[0-9a-f]{20})\/reset$/);
+    if (rs && method === "POST") {
+      need(w, "members");
+      const u = auth.userById(rs[1]);
+      if (!u) throw new HttpError(404, "No such member.", "not_found");
+      const t = auth.resetLink(u, w.user);
+      record(w, "admin.reset-link", `${w.user.name} made a password reset link for ${u.name}.`);
+      return json(res, 201, { link: `/#reset=${t}`, note: "Send this link only to the person. It works once, for 24 hours, and still needs their authenticator code." }), true;
     }
     const mb = path.match(/^\/api\/members\/(usr_[0-9a-f]{20})$/);
     if (mb && method === "PATCH") {

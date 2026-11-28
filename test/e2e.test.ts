@@ -145,9 +145,13 @@ test("ObeyMe end to end", async () => {
 
   // two more people, invited as approver and admin, each with two-step login
   const invite = async (email: string, name: string, role: string) => {
-    const link = (await owner.call("/api/members/invite", "POST", { email, name, role })).data.link as string;
+    const inv = (await owner.call("/api/members/invite", "POST", { email, name, role })).data;
     const c = client(om.base);
-    assert.equal((await c.call("/api/invite/accept", "POST", { token: link.split("invite=")[1], password: `${name}-Long-Password-1` })).status, 200);
+    const token = (inv.link as string).split("invite=")[1];
+    assert.match(inv.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    assert.equal((await c.call("/api/invite/accept", "POST", { token, email, code: "AAAA-BBBB", password: `${name}-Long-Password-1` })).data.code, "bad_invite_code", "the code is needed as well as the link");
+    assert.equal((await c.call("/api/invite/accept", "POST", { token, email: "someone@else.ng", code: inv.code, password: `${name}-Long-Password-1` })).data.code, "bad_invite_code", "and the invited email");
+    assert.equal((await c.call("/api/invite/accept", "POST", { token, email, code: inv.code.toLowerCase(), password: `${name}-Long-Password-1` })).status, 200);
     await c.twoStep();
     return c;
   };

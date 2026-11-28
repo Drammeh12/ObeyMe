@@ -23,7 +23,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.3)
+## What works today (version 0.6)
 
 | | Status |
 |---|---|
@@ -45,6 +45,7 @@ The tools that exist were built for other countries' rules, often run from abroa
 | Sovereignty Receipts: append-only, linked by hash, signed with Ed25519, public key published, offline verifier | Working |
 | Prompts: keep nothing, keyed fingerprints (default), or a sealed copy with personal details hidden | Working |
 | Dashboard for phone and desktop; people with roles (owner, admin, approver, auditor, viewer); two-step login required for everyone; password change that ends other sessions | Working |
+| Company registration; two single-use company keys; join requests that an owner or admin accepts or declines; invitations with a link and a short code; forgotten passwords (authenticator plus recovery code, or a reset link from an admin) | Working |
 | Company sign-in for staff (OpenID Connect: Microsoft Entra ID, Google Workspace, Okta, Keycloak and others), with PKCE and signature checks, invitations or automatic joining by email domain, an option to require it (owners keep a password as the way in), and an option to trust the company's own two-step login | Working, tested against a stand-in provider |
 | The sovereignty statement on every screen, and a public page explaining how data is handled (`/trust`) | Working |
 | Sovereign AI Readiness Check: a review of the installation with fixes tied to NITDA, CBN and NDPA, and a scan of proxy or DNS logs for AI services used around ObeyMe (the log is never stored); printable | Working |

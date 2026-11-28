@@ -6,7 +6,7 @@
 (() => {
   "use strict";
   const root = document.getElementById("root");
-  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null;
+  let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null, JOINS = 0;
 
   // ---------- helpers ----------
   function h(tag, props, ...kids) {
@@ -76,6 +76,7 @@
     const where = f.demo ? `This demonstration runs ${f.location === "unknown" ? "where its operator chose" : runs}. It allows every level only so the rules can be shown, with made-up data.`
       : f.location === "unknown" ? "Where this installation runs has not been stated." : `This installation runs ${runs}, so it may carry data up to Level ${f.maxLevel}.`;
     return h("footer", { class: "sov" },
+      motto(),
       rulesLine(),
       h("p", {}, where, " ", sh && sh.connected ? "Security events are watched by Lucent Shield." : "Security events can be watched by Lucent Shield once it is connected.", " Every decision is recorded in a signed Sovereignty Receipt."),
       h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("span", { text: "Lucent Shield: security" }), h("span", { text: "Bash Cloud: hosting" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })));
@@ -87,7 +88,7 @@
     const a = document.createElementNS(svgNS, "path"); a.setAttribute("d", "M23 2 43 9v15c0 13-8 22-20 26C11 46 3 37 3 24V9Z"); a.setAttribute("fill", "#2f6fe0");
     const b = document.createElementNS(svgNS, "path"); b.setAttribute("d", "m14 26 6 6 12-13"); b.setAttribute("fill", "none"); b.setAttribute("stroke", "#fff"); b.setAttribute("stroke-width", "4"); b.setAttribute("stroke-linecap", "round"); b.setAttribute("stroke-linejoin", "round");
     shield.append(a, b);
-    return h("a", { class: "rules-line", href: "/nitda" }, shield, h("span", {}, h("b", { text: "Built around NITDA's data levels" }), h("small", {}, "NITDA, the CBN and the Nigeria Data Protection Act. ", h("span", { class: "go", text: "Read about the rules" }))));
+    return h("a", { class: "rules-line", href: "/nitda" }, shield, h("span", {}, h("b", { text: "Following NITDA's rules" }), h("small", {}, "NITDA's data levels, the CBN and the Nigeria Data Protection Act. ", h("span", { class: "go", text: "Read more" }))));
   }
   function notices() {
     const f = STATE && STATE.installation;
@@ -102,37 +103,68 @@
   // The sky behind the sign-in pages: slow orbits and a few sparks, drawn in CSS, still for people who ask for less motion.
   const sky = () => h("div", { class: "sky", "aria-hidden": "true" }, h("i", { class: "orbit o1" }), h("i", { class: "orbit o2" }), h("i", { class: "orbit o3" }),
     [1, 2, 3, 4, 5, 6, 7].map((n) => h("i", { class: `spark s${n}` })), h("i", { class: "glow g1" }), h("i", { class: "glow g2" }));
-  function authPage(title, tag, form) { root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" }, brand(), h("p", { class: "tag", text: tag }), h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")), demoLine(), h("div", { class: "card" }, h("h2", { text: title }), h("div", { class: "mt" }, form)), benefits(), authFooter()))); }
-  // The sign-in and sign-up pages are a product's front door: the promise, the form, and nothing else.
-  // Rules, location and hosting are explained inside the app and on the About, Rules and Trust pages.
+  // The idea behind ObeyMe, on every page.
+  const motto = () => h("blockquote", { class: "motto" },
+    h("p", { text: "The most important company of the last decade built intelligence." }),
+    h("p", { class: "next", text: "The most important company of the next decade will govern intelligence." }));
+
+  // ---------- sign in, register, join ----------
+  // The front door: the idea, the rules it follows, then the form. Where ObeyMe runs is explained inside the app.
+  function authPage(title, form, opts = {}) {
+    root.replaceChildren(h("div", { class: "auth" }, sky(), h("div", { class: "box" },
+      brand(), motto(), rulesLine(),
+      h("p", { class: "tourlink" }, h("button", { class: "btn ghost small", type: "button", "data-tour": "" }, "▶ Watch how ObeyMe works")),
+      demoLine(),
+      opts.tabs ? authTabs(opts.tabs) : null,
+      h("div", { class: "card" }, title ? h("h2", { text: title }) : null, opts.lead ? h("p", { class: "small muted", text: opts.lead }) : null, h("div", { class: "mt" }, form)),
+      authFooter())));
+    root.querySelector(".card input")?.focus();
+  }
+  const authTabs = (active) => h("div", { class: "auth-tabs", role: "tablist" },
+    [["in", "Sign in", loginPage], ["join", "Join your company", joinPage]].map(([k, t, go]) => h("button", { type: "button", role: "tab", "aria-selected": active === k ? "true" : "false", class: active === k ? "on" : null, onclick: () => { history.replaceState(null, "", "/"); go(); } }, t)));
   function demoLine() {
     const f = STATE && STATE.installation;
     return f && f.demo ? h("p", { class: "demo-line", role: "note" }, h("span", { class: "dot" }), "Demo workspace: use sample data only.") : null;
   }
-  function benefits() {
-    const items = [["One gateway for every AI model", "Apps change only the address and the key."],
-      ["Every agent has an owner", "Limits, approvals and a stop button."],
-      ["Proof of every decision", "Signed receipts your auditors can verify."]];
-    return h("ul", { class: "benefits" }, items.map(([b, t]) => h("li", {}, h("b", { text: b }), h("span", { text: t }))));
-  }
   function authFooter() {
     return h("footer", { class: "auth-foot" },
-      h("span", { text: "\u00a9 2026 Bash Lucent" }),
-      h("a", { href: "/about", text: "About" }), h("a", { href: "/trust", text: "Security and data" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }));
+      h("span", { text: "© 2026 Bash Lucent" }),
+      h("a", { href: "/about", text: "About" }), h("a", { href: "/nitda", text: "The rules" }), h("a", { href: "/trust", text: "Security and data" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }));
   }
   function submitter(f, fn) {
     const err = h("div", { class: "err", role: "alert" }); f.append(err);
     f.addEventListener("submit", async (e) => { e.preventDefault(); err.textContent = ""; const b = f.querySelector("button[type=submit]"); b.disabled = true; try { await fn(formData(f)); } catch (x) { err.textContent = x.message; } finally { b.disabled = false; } });
     return f;
   }
+  const linkBtn = (text, fn) => h("button", { class: "linklike", type: "button", onclick: fn }, text);
+
+  // Registering the company: once per installation. The installation code stops a stranger claiming it first.
   function setupPage() {
-    authPage("Set up ObeyMe", "Your organisation's control over every AI model and agent.", submitter(h("form", { class: "f" },
-      field("Setup code", input("code", { required: true, autocomplete: "off" }), "Printed in the server's log the first time it starts."),
-      field("Your name", input("name", { required: true, autocomplete: "name" })),
-      field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
+    authPage("Register your company", submitter(h("form", { class: "f" },
+      field("Company name", input("company", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
+      field("Company email", input("companyEmail", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
+      h("div", { class: "two" }, field("Your name", input("name", { required: true, autocomplete: "name" })), field("Your work email", input("email", { type: "email", required: true, autocomplete: "email" }), "You sign in with this.")),
       field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      h("button", { class: "btn", type: "submit" }, "Create the owner account")), async (d) => { await api("/api/setup", { method: "POST", body: d }); twoStepPage(); }));
+      field("Installation code", input("code", { required: true, autocomplete: "off" }), "From your IT team: it is printed in the server's log when ObeyMe first starts."),
+      h("button", { class: "btn wide", type: "submit" }, "Register the company")), async (d) => {
+      const r = await api("/api/setup", { method: "POST", body: d });
+      keysPage(r.companyKeys, d.company, twoStepPage);
+    }), { lead: "You become its owner. You can invite your colleagues after this." });
   }
+  // Company keys: shown once, to be kept safe; each lets one member of staff ask to join.
+  function keysPage(keys, company, next) {
+    const text = `ObeyMe company keys${company ? ` for ${company}` : ""}\nEach key works once: a member of staff uses it to ask to join, and an owner or admin accepts the request.\n\n${keys.join("\n")}\n`;
+    const saved = h("input", { type: "checkbox" });
+    const go = h("button", { class: "btn wide", type: "button", disabled: true, onclick: next }, "Continue");
+    saved.addEventListener("change", () => { go.disabled = !saved.checked; });
+    authPage("Save your company keys", h("div", {},
+      h("p", { class: "small", text: "Give one to a member of staff who should join. Each key works once; when both are used, invite people instead. They will not be shown again." }),
+      h("div", { class: "keys" }, keys.map((k) => copyBox("Company key", k, ""))),
+      h("div", { class: "btns mt" }, h("a", { class: "btn ghost small", href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: "obeyme-company-keys.txt" }, "Download as a file")),
+      h("label", { class: "check mt" }, saved, " I have saved them somewhere safe"),
+      h("div", { class: "mt" }, go)));
+  }
+
   // Company sign-in is a plain link: the server sends the browser to the company login and back.
   const ssoOn = () => !!(STATE && STATE.sso && STATE.sso.enabled);
   const ssoLink = (text) => h("a", { class: "btn wide", href: "/api/sso/start" }, text);
@@ -140,54 +172,116 @@
   function loginPage() {
     const code = field("Code from your authenticator app", input("code", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes.");
     const form = submitter(h("form", { class: "f" },
-      field("Email", input("email", { type: "email", required: true, autocomplete: "email" })),
+      field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
       field("Password", input("password", { type: "password", required: true, autocomplete: "current-password" })), code,
-      h("button", { class: ssoOn() ? "btn ghost" : "btn", type: "submit" }, "Sign in with password")), async (d) => {
+      h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Sign in"),
+      h("p", { class: "forgot" }, linkBtn("Forgot password?", forgotPage))), async (d) => {
       const r = await api("/api/login", { method: "POST", body: d });
       if (r.twoStepNeeded) twoStepPage(); else boot();
     });
-    authPage("Sign in", "Your organisation's control over every AI model and agent.", ssoOn()
-      ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with an ObeyMe password"), form)
-      : form);
+    authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", ssoOn()
+      ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password"), form)
+      : form, { tabs: "in" });
   }
+  // Staff with a company key ask to join; an owner or admin accepts, then they are signed in.
+  function joinPage() {
+    const c = STATE.company;
+    if (!c) return authPage("Join your company", h("p", { text: "This company has not been registered yet." }), { tabs: "join" });
+    const form = submitter(h("form", { class: "f" },
+      field("Your name", input("name", { required: true, autocomplete: "name" })),
+      field("Work email", input("email", { type: "email", required: true, autocomplete: "email", placeholder: c.domain ? `you@${c.domain}` : "" }), c.domain ? `Use your email at @${c.domain}.` : null),
+      field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
+      field("Company key", input("key", { required: true, autocomplete: "off", spellcheck: "false", placeholder: "OBEY-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" }), "From your company's ObeyMe owner or admin. Each key works once."),
+      h("button", { class: "btn wide", type: "submit" }, "Ask to join")), async (d) => {
+      const r = await api("/api/join", { method: "POST", body: d });
+      try { localStorage.setItem("om_join", r.requestToken); } catch {}
+      waitingPage(r.requestToken, d.email);
+    });
+    authPage(`Join ${c.name}`, h("div", {}, form, h("p", { class: "small muted mt", text: "Were you invited instead? Open the invitation link you were sent, and enter your email and the invitation code." })), { tabs: "join" });
+  }
+  // Waiting for an owner or admin. Checks every few seconds, then signs the person in.
+  function waitingPage(t, email) {
+    const status = h("p", { class: "wait", role: "status" }, h("span", { class: "spinner", "aria-hidden": "true" }), "Waiting for your company to accept your request…");
+    const forget = () => { try { localStorage.removeItem("om_join"); } catch {} };
+    authPage("Request sent", h("div", {},
+      h("p", { text: `We asked ${STATE.company ? STATE.company.name : "your company"} to let ${email || "you"} join. An owner or admin will see your request in ObeyMe. Keep this page open, or come back later on this device.` }),
+      status, h("button", { class: "btn ghost small mt", type: "button", onclick: () => { forget(); loginPage(); } }, "Cancel and go back")));
+    let stop = false;
+    const tick = async () => {
+      if (stop || !document.body.contains(status)) return;
+      try {
+        const r = await api("/api/join/status", { method: "POST", body: { token: t } });
+        if (r.status === "accepted" && r.twoStepNeeded) { stop = true; forget(); toast("You were accepted. Welcome."); return twoStepPage(); }
+        if (r.status === "accepted") { stop = true; forget(); status.textContent = "You were accepted. Sign in with your email and password."; return; }
+        if (r.status === "declined" || r.status === "unknown") { stop = true; forget(); status.textContent = r.status === "declined" ? "Your request was declined. Ask your company's ObeyMe owner or admin." : "This request is not valid any more."; return; }
+      } catch {}
+      setTimeout(tick, 5000);
+    };
+    setTimeout(tick, 3000);
+  }
+  // An invitation: the link, plus the person's email and the short code they were given.
   function invitePage(t) {
     const form = submitter(h("form", { class: "f" },
+      field("Work email", input("email", { type: "email", required: true, autocomplete: "email" }), "The email the invitation was made for."),
+      field("Invitation code", input("code", { required: true, autocomplete: "off", spellcheck: "false", placeholder: "XXXX-XXXX" }), "The short code that came with your invitation."),
       field("Choose a password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
-      h("button", { class: ssoOn() ? "btn ghost" : "btn", type: "submit" }, "Join with a password")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, password: d.password } }); history.replaceState(null, "", "/"); twoStepPage(); });
-    authPage("Join your organisation", "You were invited to ObeyMe.", ssoOn()
-      ? h("div", {}, ssoLink(`Join with ${STATE.sso.label}`), h("p", { class: "small muted mt", text: "Sign in with the work email the invitation was sent to." }), orLine("or choose an ObeyMe password"), form)
+      h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Join")), async (d) => { await api("/api/invite/accept", { method: "POST", body: { token: t, ...d } }); history.replaceState(null, "", "/"); twoStepPage(); });
+    authPage(STATE.company ? `You're invited to ${STATE.company.name}` : "You're invited", ssoOn()
+      ? h("div", {}, ssoLink(`Join with ${STATE.sso.label}`), h("p", { class: "small muted mt", text: "Sign in with the work email the invitation was sent to." }), orLine("or with your invitation code"), form)
       : form);
+  }
+  // Forgotten password: the authenticator and a recovery code together, or a link from an admin.
+  function forgotPage() {
+    authPage("Reset your password", h("div", {},
+      submitter(h("form", { class: "f" },
+        field("Work email", input("email", { type: "email", required: true, autocomplete: "email" })),
+        field("Code from your authenticator app", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code", placeholder: "123456" })),
+        field("One of your recovery codes", input("recovery", { required: true, autocomplete: "off", placeholder: "XXXX-XXXX" }), "You saved these when you turned on two-step login."),
+        field("New password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
+        h("button", { class: "btn wide", type: "submit" }, "Reset password")), async (d) => { await api("/api/password/forgot", { method: "POST", body: d }); toast("Password changed. Sign in with your new password."); loginPage(); }),
+      h("p", { class: "small muted mt", text: "No recovery codes, or lost your phone? Ask your ObeyMe owner or admin to send you a password reset link." }),
+      h("p", { class: "forgot" }, linkBtn("Back to sign in", loginPage))), { lead: "For your safety, this needs the code from your phone and one recovery code." });
+  }
+  function resetPage(t) {
+    authPage("Choose a new password", submitter(h("form", { class: "f" },
+      field("New password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
+      field("Code from your authenticator app", input("code", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: "123456" }), "Needed if you have turned on two-step login. A recovery code also works."),
+      h("button", { class: "btn wide", type: "submit" }, "Save new password")), async (d) => { await api("/api/password/reset", { method: "POST", body: { token: t, ...d } }); history.replaceState(null, "", "/"); toast("Password changed. Sign in with your new password."); loginPage(); }),
+      { lead: "Your other sessions will be signed out." });
   }
   // After company sign-in, people who already use ObeyMe's two-step login enter their code.
   function codePage() {
-    authPage("One more step", "Enter the code from your authenticator app.", submitter(h("form", { class: "f" },
+    authPage("One more step", submitter(h("form", { class: "f" },
       field("6-digit code", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code", placeholder: "123456" }), "Lost your phone? Use one of your recovery codes."),
-      h("button", { class: "btn", type: "submit" }, "Continue"),
-      h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Cancel")), async (d) => { await api("/api/2fa/verify", { method: "POST", body: d }); boot(); }));
+      h("button", { class: "btn wide", type: "submit" }, "Continue"),
+      h("button", { class: "btn ghost wide", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Cancel")), async (d) => { await api("/api/2fa/verify", { method: "POST", body: d }); boot(); }),
+      { lead: "Enter the code from your authenticator app." });
   }
   async function twoStepPage() {
     const s = await api("/api/2fa/start", { method: "POST", body: {} });
-    authPage("Turn on two-step login", "Required for everyone, before anything else.", submitter(h("form", { class: "f" },
+    authPage("Turn on two-step login", submitter(h("form", { class: "f" },
       h("p", { text: "1. Install Google Authenticator or Microsoft Authenticator on your phone. 2. Tap + and scan this code. 3. Type the 6 digits it shows." }),
       qr(s.uri), h("p", { class: "small muted" }, "Can't scan? Type this key: ", h("span", { class: "mono", text: s.secret })),
       field("6-digit code", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code" })),
-      h("button", { class: "btn", type: "submit" }, "Turn it on")), async (d) => {
+      h("button", { class: "btn wide", type: "submit" }, "Turn it on")), async (d) => {
       const r = await api("/api/2fa/confirm", { method: "POST", body: d });
-      authPage("Save your recovery codes", "Each works once if you lose your phone.", h("div", {}, h("div", { class: "codes" }, r.recoveryCodes.map((c) => h("span", { text: c }))), h("p", { class: "small muted mt", text: "Store them somewhere safe and offline. They will not be shown again." }), h("button", { class: "btn mt", type: "button", onclick: boot }, "I saved them, continue")));
-    }));
+      authPage("Save your recovery codes", h("div", {}, h("div", { class: "codes" }, r.recoveryCodes.map((c) => h("span", { text: c }))), h("p", { class: "small muted mt", text: "Store them somewhere safe and offline. With your phone, one of them also resets a forgotten password. They will not be shown again." }), h("button", { class: "btn wide mt", type: "button", onclick: boot }, "I saved them, continue")),
+        { lead: "Each works once if you lose your phone." });
+    }), { lead: "Required for everyone, before anything else." });
   }
 
   // ---------- the shell ----------
   const NAV = [["overview", "Overview"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
-    const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null)));
+    const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
     const killBtn = CAN.manage ? h("button", { class: `kill${KILL.on ? " off" : ""}`, type: "button", onclick: toggleKill }, KILL.on ? "Allow AI again" : "Stop all AI") : null;
     root.replaceChildren(h("div", { class: "shell" },
       h("aside", { class: "side" }, brand(), nav, h("div", { class: "me" }, h("b", { text: ME.name }), `${ME.role[0].toUpperCase()}${ME.role.slice(1)}`)),
       h("main", {},
         KILL.on ? h("div", { class: "killbar", role: "alert" }, h("span", { text: `All AI activity is stopped${KILL.by ? ` by ${KILL.by}` : ""}: ${KILL.reason || ""}` }), killBtn) : null,
         notices(),
+        JOINS && VIEW !== "settings" ? h("a", { class: "joinbar", href: "#settings" }, h("b", { text: `${JOINS} ${JOINS === 1 ? "person is" : "people are"} waiting to join.` }), " Review the request", JOINS === 1 ? "" : "s", " \u2192") : null,
         h("div", { class: "top" }, h("div", {}, h("h1", { text: title }), sub ? h("p", { text: sub }) : null), h("div", { class: "btns" }, extra || null, KILL.on ? null : killBtn)),
         content, footer())));
   }
@@ -507,16 +601,38 @@
   }
 
   // ---------- settings ----------
+  // The company: its details and its single-use keys.
+  function companyCard(c) {
+    const o = c.company;
+    const keysOut = h("div", {});
+    const unused = c.keys.filter((k) => !k.usedAt), used = c.keys.filter((k) => k.usedAt);
+    const details = o ? h("dl", { class: "kv" }, h("dt", { text: "Company" }), h("dd", { text: o.name }), h("dt", { text: "Business email" }), h("dd", { text: o.email }), h("dt", { text: "Staff join with" }), h("dd", { text: o.domain ? `work emails at @${o.domain}` : "any email (a public email service was used)" }))
+      : ME.role === "owner" ? submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Company name", input("name", { required: true })), field("Company email", input("email", { type: "email", required: true }))), h("button", { class: "btn", type: "submit" }, "Save the company")), async (b) => { await api("/api/company", { method: "PUT", body: b }); toast("Saved."); render(); })
+      : h("p", { class: "muted", text: "The owner has not entered the company's details yet." });
+    return h("div", { class: "card" }, h("h2", { text: "Your company" }), details,
+      h("h3", { class: "mt", text: "Company keys" }),
+      h("p", { class: "sub", text: "A member of staff with a key can ask to join; you accept or decline. Each key works once. When none are left, invite people instead." }),
+      h("p", { class: "small", text: `${unused.length} unused key${unused.length === 1 ? "" : "s"}${used.length ? `, ${used.length} used` : ""}.` }),
+      unused.length || used.length ? h("div", { class: "rows" }, [...unused, ...used].map((k) => h("div", { class: "row" },
+        h("div", { class: "grow" }, h("div", { class: "t mono", text: `OBEY-…-${k.ends}` }), h("div", { class: "m", text: k.usedAt ? `Used by ${k.usedBy}, ${when(k.usedAt)}` : `Unused, made by ${k.createdBy}, ${when(k.createdAt)}` })),
+        k.usedAt ? h("span", { class: "pill gray", text: "Used" }) : h("button", { class: "btn small ghost", type: "button", onclick: async () => { if (!confirm("Switch this key off? It will stop working.")) return; try { await api(`/api/company/keys/${k.id}`, { method: "DELETE" }); render(); } catch (e) { toast(e.message, true); } } }, "Switch off")))) : null,
+      h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => {
+        if (!confirm("Make 2 new company keys? Any unused older keys will stop working.")) return;
+        try { const r = await api("/api/company/keys", { method: "POST", body: {} }); keysOut.replaceChildren(h("p", { class: "small", text: "Save these now. They will not be shown again." }), ...r.keys.map((k) => copyBox("Company key", k, ""))); } catch (e) { toast(e.message, true); }
+      } }, "Make 2 new keys")), keysOut);
+  }
   async function settingsView() {
     const s = await api("/api/settings");
     const logging = select("logging", [["hash", "Fingerprints only (recommended)"], ["redacted", "A sealed copy with personal details hidden"], ["none", "Nothing"]], s.logging);
     const deleg = select("delegation", [["1", "Agents may pass on narrower authority"], ["0", "Off"]], s.delegation ? "1" : "0");
     const members = CAN.members ? await api("/api/members") : null;
+    const company = CAN.members ? await api("/api/company") : null;
+    if (members) JOINS = members.requests.length;
     const inviteForm = members ? submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Name", input("name", { required: true })), field("Work email", input("email", { type: "email", required: true }))),
       field("Role", select("role", Object.entries(members.roles).filter(([r]) => r !== "owner" || ME.role === "owner").map(([r, t]) => [r, `${r[0].toUpperCase()}${r.slice(1)}: ${t}`]), "approver")),
       h("button", { class: "btn", type: "submit" }, "Create invitation link")), async (b) => {
       const r = await api("/api/members/invite", { method: "POST", body: b });
-      inviteOut.replaceChildren(copyBox("Invitation link", location.origin + r.link, r.note));
+      inviteOut.replaceChildren(copyBox("Invitation link", location.origin + r.link, ""), copyBox("Invitation code", r.code, ""), h("p", { class: "small muted", text: r.note }));
     }) : null;
     const inviteOut = h("div", { class: "mt" });
     const pwForm = submitter(h("form", { class: "f" }, h("div", { class: "two" }, field("Current password", input("current", { type: "password", required: true, autocomplete: "current-password" })), field("New password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters.")),
@@ -532,10 +648,19 @@
     shell(h("div", {},
       CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1" } }); toast("Saved."); } }, "Save")))) : null,
+      members && members.requests.length ? h("div", { class: "card attention" }, h("h2", { text: "Waiting to join" }), h("p", { class: "sub", text: "These people used a company key to ask to join. Accepted people start as viewers; change their role below." }),
+        h("div", { class: "rows" }, members.requests.map((q) => h("div", { class: "row" },
+          h("div", { class: "grow" }, h("div", { class: "t", text: q.name }), h("div", { class: "m", text: `${q.email}, asked ${when(q.at)}, with the key ending ${q.keyEnds}` })),
+          h("div", { class: "btns" },
+            h("button", { class: "btn small", type: "button", onclick: async () => { try { await api(`/api/members/requests/${q.id}`, { method: "POST", body: { accept: true } }); toast(`${q.name} can now sign in.`); render(); } catch (e) { toast(e.message, true); } } }, "Accept"),
+            h("button", { class: "btn small ghost", type: "button", onclick: async () => { if (!confirm(`Decline ${q.name}'s request?`)) return; try { await api(`/api/members/requests/${q.id}`, { method: "POST", body: { accept: false } }); toast("Declined."); render(); } catch (e) { toast(e.message, true); } } }, "Decline")))))) : null,
+      company ? companyCard(company) : null,
       members ? h("div", { class: "card" }, h("h2", { text: "People" }), h("p", { class: "sub", text: "Everyone signs in with two-step login." }),
         h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Name" }), h("th", { text: "Role" }), h("th", { text: "Two-step" }), h("th", { text: "Last sign-in" }), h("th"))),
           h("tbody", {}, members.members.map((m) => h("tr", {}, h("td", {}, h("b", { text: m.name }), h("div", { class: "small muted", text: m.company ? `${m.email}, company login` : m.email })), h("td", { text: m.role }), h("td", { text: m.twoStep ? "On" : "Not yet" }), h("td", { text: m.lastLoginAt ? when(m.lastLoginAt) : "Never" }),
-            h("td", {}, m.id !== ME.id ? h("button", { class: `btn small ${m.disabled ? "" : "danger"}`, type: "button", onclick: async () => { try { await api(`/api/members/${m.id}`, { method: "PATCH", body: { disabled: !m.disabled } }); render(); } catch (e) { toast(e.message, true); } } }, m.disabled ? "Restore access" : "Remove access") : null)))))),
+            h("td", {}, m.id !== ME.id ? h("div", { class: "btns" },
+              m.password ? h("button", { class: "btn small ghost", type: "button", onclick: async () => { try { const r = await api(`/api/members/${m.id}/reset`, { method: "POST", body: {} }); drawer(h("h2", { text: `Password reset link for ${m.name}` }), copyBox("Reset link", location.origin + r.link, ""), h("p", { class: "small muted", text: r.note })); } catch (e) { toast(e.message, true); } } }, "Reset password") : null,
+              h("button", { class: `btn small ${m.disabled ? "" : "danger"}`, type: "button", onclick: async () => { try { await api(`/api/members/${m.id}`, { method: "PATCH", body: { disabled: !m.disabled } }); render(); } catch (e) { toast(e.message, true); } } }, m.disabled ? "Restore access" : "Remove access")) : null)))))),
         members.invites.length ? h("p", { class: "small muted mt", text: `Waiting to join: ${members.invites.map((i) => `${i.email} (${i.role})`).join(", ")}` }) : null,
         h("h3", { class: "mt", text: "Invite someone" }), h("div", { class: "mt" }, inviteForm), inviteOut) : null,
       h("div", { class: "card" }, h("h2", { text: "Connected products" }), h("dl", { class: "kv" }, h("dt", { text: "Lucent Shield" }), h("dd", { text: s.shield.connected ? `Security events go to ${s.shield.target}, where Detective opens incidents for key guessing and probing.` : "Not connected. Set LUCENT_SHIELD_URL and LUCENT_SHIELD_APP_KEY to send security events to Lucent Shield." }),
@@ -601,10 +726,12 @@
     const s = await api("/api/state");
     STATE = s;
     if (s.setup) return setupPage();
-    if (!s.user) return inv ? invitePage(inv[1]) : loginPage();
+    const rst = location.hash.match(/^#reset=([A-Za-z0-9_-]+)$/);
+    let waiting = null; try { waiting = localStorage.getItem("om_join"); } catch {}
+    if (!s.user) return inv ? invitePage(inv[1]) : rst ? resetPage(rst[1]) : waiting ? waitingPage(waiting, "") : loginPage();
     if (s.twoStepNeeded) return s.user.twoStep ? codePage() : twoStepPage();
     const me = await api("/api/me");
-    ME = me.user; CAN = me.can;
+    ME = me.user; CAN = me.can; JOINS = me.joinRequests || 0;
     const v = location.hash.slice(1);
     VIEW = VIEWS[v] ? v : "overview";
     render();

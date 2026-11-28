@@ -118,6 +118,9 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN sso_iss TEXT;
    ALTER TABLE users ADD COLUMN sso_sub TEXT;
    CREATE UNIQUE INDEX users_sso ON users(sso_iss, sso_sub) WHERE sso_iss IS NOT NULL;`,
+
+  // 6: invitations carry a short code as well as the link.
+  `ALTER TABLE invites ADD COLUMN code_hash TEXT;`,
 ];
 
 function migrate(): void {

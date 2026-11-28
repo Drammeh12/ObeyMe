@@ -2,6 +2,13 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.6.0, 28 November 2026
+- Register your company: its name and business email, once per installation (the installation code from the server's log is still needed, so nobody can claim a new installation first).
+- Two long company keys (about 125 bits each), shown once and used once. A member of staff with a key asks to join with their own work email at the company's domain; an owner or admin accepts or declines, and the person is then signed in. Accepted people start as viewers. Owners and admins can make new keys or switch unused ones off.
+- Invitations are now a link plus a short code: the person opens the link and enters their email and the code.
+- Forgot password: reset it yourself with your authenticator code and one recovery code (both checked before either is used), or get a one-time reset link from an owner or admin, which still needs your authenticator code.
+- The sign-in, registration and joining pages lead with the idea behind ObeyMe and the rules it follows; the quote is on every page. A cleaner logo, without the star, in deeper colours.
+
 ## 0.5.0, 27 November 2026
 - A page on the rules ObeyMe is built around (/nitda): NITDA, the National Digital Cloud Policy and its four data levels (including that its sovereignty part awaits Presidential approval), the CBN's payment-data circular of 15 June 2026, the Nigeria Data Protection Act and GAID, what AI sovereignty means, and how ObeyMe applies each rule, with sources.
 - Dark blue all through, a moving sign-in page, and a short rules line linking to that page.
