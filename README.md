@@ -10,6 +10,11 @@ It runs inside the organisation: on its own servers, in a Nigerian data centre, 
 
 ## Why it exists
 
+> The most important company of the last decade built intelligence.
+> The most important company of the next decade will govern intelligence.
+
+That idea started ObeyMe.
+
 Nigerian banks, agencies and companies want to use AI, but:
 
 - NITDA's National Digital Cloud Policy (August 2026) sorts government data into four levels. Level 3 must be stored in Nigeria and Level 4 must be hosted and processed in Nigeria. Sending sovereign data abroad for processing needs NITDA's authorisation.

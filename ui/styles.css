@@ -306,3 +306,11 @@ main.page .upd { color: var(--muted); font-size: 13.5px; }
 @media (max-width: 620px) { .levels-table .lv { grid-template-columns: 1fr; gap: 4px; } }
 table.rules-map td:first-child { font-weight: 650; width: 32%; }
 .rules-line .go { color: var(--glow); font-weight: 650; }
+
+/* the founding idea, on the About page */
+.motive { margin: 34px 0 8px; padding: 26px 28px; background: linear-gradient(135deg, var(--night2), var(--white)); border: 1px solid var(--line2); border-left: 4px solid var(--purple); border-radius: 16px; }
+.motive blockquote { margin: 0; }
+.motive blockquote p { margin: 0 0 8px; font-size: 22px; line-height: 1.35; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+.motive blockquote p:last-child { margin-bottom: 0; color: var(--glow); }
+.motive figcaption { margin-top: 14px; font-size: 13.5px; color: var(--muted); }
+@media (max-width: 640px) { .motive { padding: 20px; } .motive blockquote p { font-size: 18px; } }
