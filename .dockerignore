@@ -1,0 +1,6 @@
+.git
+data
+console-data
+node_modules
+test
+deploy/nigeria/.env

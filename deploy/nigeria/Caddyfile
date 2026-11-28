@@ -1,0 +1,5 @@
+# HTTPS with a free certificate, renewed by itself. DOMAIN comes from .env.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy obeyme:4700
+}

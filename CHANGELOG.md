@@ -9,6 +9,7 @@ Security hardening after a penetration test (see docs/PENTEST-2026-11-28.md; the
 - Behind Bash Cloud's proxy, each visitor's real address is used for rate limits and cookies are marked Secure, without extra settings.
 - An oversized request now closes its connection cleanly.
 - A security test that runs with every change.
+- ObeyMe in Nigeria in one command: ObeyMe, a local AI model (Ollama) and HTTPS on one server, the model connected by itself as "assistant", in Nigeria, up to Level 4 (deploy/nigeria, docs/INSTALL-NIGERIA.md). A Dockerfile for ObeyMe.
 
 ## 0.8.0, 28 November 2026
 - Hosted ObeyMe, on by itself on Bash Cloud (`OBEYME_HOSTED=1` elsewhere): anyone can create an account with just a name, email and password, then add their company once inside. Each company gets its own space, with its own database, encryption key, receipt-signing key and backups, so one company's data never sits in another's file. Sign-in, invitations, company keys, reset links and agent keys find the right company by themselves. An email belongs to one company. Data from before stays as the company "main".

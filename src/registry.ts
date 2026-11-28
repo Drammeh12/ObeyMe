@@ -210,3 +210,21 @@ export function setGrant(a: Agent, b: any): Grant[] {
 }
 
 export const publicUser = (u: User) => ({ id: u.id, email: u.email, name: u.name, role: u.role, twoStep: u.twoStep, disabled: u.disabled, createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, company: u.company, password: u.password });
+
+/**
+ * The model that runs on the same server (the Nigeria installation starts one
+ * with Ollama). Set by the operator, so it is trusted: OBEYME_LOCAL_MODEL_URL
+ * (e.g. http://ollama:11434/v1) and OBEYME_LOCAL_MODEL (e.g. qwen2.5:1.5b).
+ * Added once, as "assistant", when the installation has no providers yet.
+ */
+export function seedLocalModel(): string | null {
+  const url = (process.env.OBEYME_LOCAL_MODEL_URL ?? "").trim().replace(/\/+$/, "");
+  const name = (process.env.OBEYME_LOCAL_MODEL ?? "").trim();
+  if (!url || !name || !/^https?:\/\/[^\s]+$/.test(url) || name.length > 100) return null;
+  if ((db.prepare("SELECT COUNT(*) AS n FROM providers").get() as { n: number }).n > 0) return null;
+  const loc: Location = process.env.OBEYME_LOCATION === "on_premises" ? "on_premises" : "nigeria";
+  const pid = newId("prv"), mid = newId("mdl");
+  db.prepare("INSERT INTO providers (id, name, base_url, api_key, location, max_level, authorisation_ref, enabled, created_at) VALUES (?, ?, ?, NULL, ?, 4, NULL, 1, ?)").run(pid, `Local model (${name})`, url, loc, now());
+  db.prepare("INSERT INTO models (id, alias, provider_id, upstream, priority, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(mid, "assistant", pid, name, 1, now());
+  return `${name} at ${url}, as "assistant", ${LOCATION_TEXT[loc].toLowerCase()}, up to Level 4`;
+}

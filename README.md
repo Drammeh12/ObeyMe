@@ -122,6 +122,10 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `OBEYME_MAX_COMPANIES` | With `OBEYME_HOSTED=1`, the most company accounts allowed (default 1000) |
 | `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |
 
+## In Nigeria, with its own AI model
+
+One command on a Nigerian Ubuntu server installs ObeyMe, a local AI model (Ollama, `qwen2.5:1.5b` by default) and HTTPS, and connects the model to ObeyMe as `assistant`, in Nigeria, up to Level 4. See [docs/INSTALL-NIGERIA.md](docs/INSTALL-NIGERIA.md). `OBEYME_LOCAL_MODEL_URL` and `OBEYME_LOCAL_MODEL` connect any OpenAI-compatible model on the same server the same way.
+
 ## On Bash Cloud
 
 Add the repository as a service. Bash Cloud recognises it (Node.js 22, `npm start`), gives it its port, and puts it behind Lucent Shield's protection. Give the service a disk: ObeyMe stores its database, keys and backups there, so they survive redeploys. Set `TRUST_PROXY=1` and `OBEYME_DATA_KEY`, then open the service's logs for the one-time setup code.

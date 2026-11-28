@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { CSP, SECURITY_HEADERS, json, cookies } from "./http.ts";
 import { HOSTED, inSpace, lookup, spaceExists, forEachSpace, companyCount } from "./db.ts";
 import { sha256 } from "./crypto.ts";
+import { seedLocalModel } from "./registry.ts";
 import { gateway } from "./gateway.ts";
 import { api } from "./api.ts";
 import { setupCode } from "./auth.ts";
@@ -73,6 +74,7 @@ export function start(port = Number(process.env.PORT) || 4700) {
   licence.start()?.unref();
   server.listen(port, (process.env.OBEYME_HOST ?? "").trim() || undefined, () => {
     console.log(`ObeyMe v${VERSION} on http://localhost:${port}`);
+    if (!HOSTED) { const seeded = seedLocalModel(); if (seeded) console.log(`  Connected the local model: ${seeded}`); }
     if (HOSTED) console.log(`  Hosted: anyone can create a company account; ${companyCount()} so far, each in its own space.`);
     const code = HOSTED ? null : setupCode();
     if (code) console.log(`  No owner yet. Open the dashboard and use this one-time setup code: ${code}`);
