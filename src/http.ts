@@ -3,7 +3,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HOSTED, spaceId } from "./db.ts";
 
-export const TRUST_PROXY = process.env.TRUST_PROXY === "1";
+// Behind a reverse proxy (always the case on Bash Cloud, so on by default there; TRUST_PROXY=0 turns it off).
+export const TRUST_PROXY = process.env.TRUST_PROXY === "1" || (process.env.TRUST_PROXY !== "0" && !!process.env.BASHCLOUD_DISK_PATH);
 export const PUBLIC_URL = (process.env.OBEYME_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
 export const HTTPS = PUBLIC_URL.startsWith("https://") || TRUST_PROXY;
 
@@ -35,7 +36,7 @@ export async function readText(req: IncomingMessage, limit = 256 * 1024): Promis
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > limit) throw new HttpError(413, "The request is too large.", "too_large");
+    if (size > limit) { (req as any)._tooLarge = true; throw new HttpError(413, "The request is too large.", "too_large"); }
     chunks.push(c);
   }
   return Buffer.concat(chunks).toString("utf8");

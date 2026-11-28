@@ -12,6 +12,7 @@
  * - Sessions last 12 hours, are stored as hashes, and use a SameSite=Strict,
  *   HttpOnly cookie.
  */
+import { allowOneMore } from "./quota.ts";
 import { randomBytes } from "node:crypto";
 import { db, now, setting, setSetting, HOSTED, lookup, spaceId } from "./db.ts";
 import { hashPassword, checkPassword, sha256, token, id as newId, seal, open, sameText } from "./crypto.ts";
@@ -207,6 +208,7 @@ export function invite(email: string, name: string, role: Role, by: User): { tok
   if (role === "owner" && by.role !== "owner") throw new HttpError(403, "Only an owner can invite another owner.", "forbidden");
   if (db.prepare("SELECT 1 FROM users WHERE email = ?").get(e)) throw new HttpError(409, "That person already has an account.", "exists");
   if (elsewhere(e)) throw new HttpError(409, "That email already has an ObeyMe account with another company.", "exists");
+  allowOneMore("people");
   const t = token("omi_", 24);
   const code = String(randomBytes(4).readUInt32BE(0) % 1_000_000).padStart(6, "0");
   db.prepare("DELETE FROM invites WHERE email = ?").run(e);

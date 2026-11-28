@@ -14,7 +14,7 @@ after(() => cleanup.forEach((f) => f()));
 test("on Bash Cloud (outside Nigeria), Level 3 data is refused and Level 3 agents cannot be registered", async () => {
   const local = await upstream("Local");
   const disk = mkdtempSync(join(tmpdir(), "bcdisk-"));
-  const om = await startObeyMe({ BASHCLOUD_DISK_PATH: disk });
+  const om = await startObeyMe({ BASHCLOUD_DISK_PATH: disk, OBEYME_ALLOW_PRIVATE_URLS: "1" });
   cleanup.push(() => { om.stop(); local.close(); rmSync(disk, { recursive: true, force: true }); });
   const { owner, me } = await ready(om, local.url);
   const state = (await owner.call("/api/state")).data.installation;

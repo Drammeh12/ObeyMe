@@ -8,6 +8,7 @@
  * "<timestamp>.<body>" with the tool's secret, so the tool can refuse anything
  * that did not come through ObeyMe.
  */
+import { guardUrl } from "./netguard.ts";
 import { createHmac } from "node:crypto";
 import { db, now, setting } from "./db.ts";
 import { seal, open, id as newId } from "./crypto.ts";
@@ -128,6 +129,7 @@ async function callTool(t: Tool, payload: Record<string, unknown>): Promise<{ ok
   const body = JSON.stringify(payload), ts = String(Math.floor(Date.now() / 1000));
   const sig = createHmac("sha256", toolSecret(t.id)).update(`${ts}.${body}`).digest("hex");
   try {
+    await guardUrl(t.url, "Tool");
     const r = await fetch(t.url, { method: "POST", headers: { "content-type": "application/json", "user-agent": "ObeyMe", "x-obeyme-timestamp": ts, "x-obeyme-signature": `sha256=${sig}` }, body, redirect: "manual", signal: AbortSignal.timeout(30_000) });
     const text = (await readCapped(r, 1024 * 1024)).slice(0, 20_000);
     let result: unknown = text;

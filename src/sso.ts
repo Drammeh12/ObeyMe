@@ -17,6 +17,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify, constants } from "node:crypto";
 import { setting, setSetting } from "./db.ts";
 import { seal, open, sameText } from "./crypto.ts";
+import { guardUrl } from "./netguard.ts";
 import { HttpError, HTTPS, PUBLIC_URL, readCapped, cookies, sessionCookie, withSpaceCookie, SECURITY_HEADERS, clean } from "./http.ts";
 import * as auth from "./auth.ts";
 import { issue } from "./receipts.ts";
@@ -90,6 +91,7 @@ const HOUR = 3600_000;
 async function getJson(url: string, init: RequestInit = {}): Promise<any> {
   const u = new URL(url);
   if (u.protocol !== "https:" && !(ALLOW_HTTP && u.protocol === "http:")) throw new HttpError(502, `The company login gave an address that is not https: ${u.origin}.`, "sso_insecure");
+  await guardUrl(url, "Company login");
   let r: Response;
   try { r = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(10_000) }); }
   catch (e) { throw new HttpError(502, `Could not reach the company login (${u.host}): ${(e as Error).message}.`, "sso_unreachable"); }

@@ -11,6 +11,7 @@
  *  - Agent keys are shown once and stored only as hashes.
  *  - A new agent may do nothing with any tool until someone grants it.
  */
+import { allowOneMore } from "./quota.ts";
 import { db, tx, now } from "./db.ts";
 import { seal, open, sha256, token, id as newId } from "./crypto.ts";
 import { HttpError, clean } from "./http.ts";
@@ -60,6 +61,7 @@ function providerRules(location: Location, maxLevel: number, ref: string | null)
 }
 
 export function saveProvider(b: any, existing?: Provider): Provider {
+  if (!existing) allowOneMore("providers");
   const name = clean(b.name ?? existing?.name, 60);
   if (name.length < 2) throw new HttpError(400, "Give the provider a name.", "bad_name");
   const location = (b.location ?? existing?.location) as Location;
@@ -127,6 +129,7 @@ function agentFields(b: any, existing?: Agent) {
 
 /** A new agent and its key (shown once). */
 export function createAgent(b: any): { agent: Agent; key: string } {
+  allowOneMore("agents");
   const f = agentFields(b);
   if (db.prepare("SELECT 1 FROM agents WHERE name = ?").get(f.name)) throw new HttpError(409, "There is already an agent with that name.", "exists");
   const aid = newId("agt"), key = token("om_agent_");
@@ -169,6 +172,7 @@ export const tool = (tid: string): Tool | null => { const r = db.prepare("SELECT
 export function toolSecret(tid: string): string { const r = db.prepare("SELECT secret FROM tools WHERE id = ?").get(tid) as any; return open(r.secret, `tool:${tid}`); }
 
 export function createTool(b: any): { tool: Tool; secret: string } {
+  allowOneMore("tools");
   const name = clean(b.name, 60).toLowerCase();
   if (!/^[a-z][a-z0-9_.-]{1,59}$/.test(name)) throw new HttpError(400, "A tool name is lower case letters, numbers, dots, dashes or underscores, like send_email or payments.transfer.", "bad_name");
   if (toolByName(name)) throw new HttpError(409, "There is already a tool with that name.", "exists");

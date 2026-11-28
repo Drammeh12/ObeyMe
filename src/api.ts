@@ -16,6 +16,7 @@ import * as install from "./location.ts";
 import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
+import { guardUrl } from "./netguard.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -228,7 +229,9 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (path === "/api/providers" && method === "GET") return json(res, 200, { providers: reg.providers(), models: reg.models(), levels: reg.LEVEL_TEXT, locations: reg.LOCATION_TEXT }), true;
     if (path === "/api/providers" && method === "POST") {
       need(w, "manage");
-      const p = reg.saveProvider(await readJson(req));
+      const pb = await readJson(req);
+      await guardUrl(String(pb.baseUrl ?? ""), "Address");
+      const p = reg.saveProvider(pb);
       record(w, "admin.provider-added", `Added AI provider ${p.name} (${reg.LOCATION_TEXT[p.location]}, up to Level ${p.maxLevel}).`, { provider: p.id, location: p.location, maxLevel: p.maxLevel, authorisationRef: p.authorisationRef });
       return json(res, 201, { provider: p }), true;
     }
@@ -238,12 +241,15 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       if (!p) throw new HttpError(404, "No such provider.", "not_found");
       need(w, "manage");
       if (method === "PATCH" && !pm[2]) {
-        const n = reg.saveProvider(await readJson(req), p);
+        const pb = await readJson(req);
+        await guardUrl(String(pb.baseUrl ?? p.baseUrl), "Address");
+        const n = reg.saveProvider(pb, p);
         record(w, "admin.provider-changed", `Changed AI provider ${n.name} (${reg.LOCATION_TEXT[n.location]}, up to Level ${n.maxLevel}${n.enabled ? "" : ", switched off"}).`, { provider: n.id, location: n.location, maxLevel: n.maxLevel, enabled: n.enabled });
         return json(res, 200, { provider: n }), true;
       }
       if (method === "POST" && pm[2]) {
         const key = reg.providerKey(p.id);
+        await guardUrl(p.baseUrl, "Address");
         try {
           const r = await fetch(`${p.baseUrl}/models`, { headers: key ? { authorization: `Bearer ${key}` } : {}, redirect: "manual", signal: AbortSignal.timeout(15_000) });
           const body: any = await r.json().catch(() => null);
@@ -318,7 +324,9 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (path === "/api/tools" && method === "GET") return json(res, 200, { tools: reg.tools() }), true;
     if (path === "/api/tools" && method === "POST") {
       need(w, "manage");
-      const { tool, secret } = reg.createTool(await readJson(req));
+      const tb = await readJson(req);
+      await guardUrl(String(tb.url ?? ""), "Tool address");
+      const { tool, secret } = reg.createTool(tb);
       record(w, "admin.tool-added", `Added tool ${tool.name}${tool.money ? " (moves money)" : ""}.`, { tool: tool.id, url: tool.url });
       return json(res, 201, { tool, secret, note: "Give this secret to the tool so it can check that calls come from ObeyMe. It is shown only once." }), true;
     }
@@ -445,7 +453,9 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (path === "/api/sso/config" && method === "GET") { need(w, "manage"); return json(res, 200, sso.publicConfig(req.headers.host)), true; }
     if (path === "/api/sso/config" && method === "PUT") {
       need(w, "members");
-      const c = sso.save(await readJson(req), w.user);
+      const sb = await readJson(req);
+      await guardUrl(String(sb.issuer ?? ""), "Company login address");
+      const c = sso.save(sb, w.user);
       record(w, "admin.sso-configured", `${w.user.name} set company sign-in to ${c.issuer} for ${c.domains.join(", ")}; new people ${c.autoJoin ? `join as ${c.autoJoin}` : "need an invitation"}${c.ssoOnly ? "; passwords off except for owners" : ""}${c.trustMfa ? "; the company's two-step login is trusted" : ""}.`, { issuer: c.issuer, domains: c.domains, autoJoin: c.autoJoin, ssoOnly: c.ssoOnly, trustMfa: c.trustMfa });
       return json(res, 200, sso.publicConfig(req.headers.host)), true;
     }
@@ -527,7 +537,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     }
     throw new HttpError(404, "Not found.", "not_found");
   } catch (e) {
-    if (e instanceof HttpError) return json(res, e.status, { error: e.message, code: e.code }), true;
+    if (e instanceof HttpError) return json(res, e.status, { error: e.message, code: e.code }, e.code === "too_large" ? { Connection: "close" } : {}), true;
     console.error("api:", e);
     return json(res, 500, { error: "Something went wrong. It was recorded on the server.", code: "internal" }), true;
   }

@@ -2,6 +2,14 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.9.0, 28 November 2026
+Security hardening after a penetration test (see docs/PENTEST-2026-11-28.md; the attacks are in scripts/pentest.mjs).
+- Hosted accounts can no longer make ObeyMe call addresses inside the server's own network (SSRF): loopback, private ranges, link-local and cloud metadata, carrier-grade NAT, IPv6 local ranges and disguised forms are refused when an AI provider, tool or company sign-in is saved, and checked again by their resolved addresses before every call. Hosted addresses must be https.
+- Limits per hosted account: agents, AI providers, tools, people and invitations, and requests per day, so one account cannot fill the server.
+- Behind Bash Cloud's proxy, each visitor's real address is used for rate limits and cookies are marked Secure, without extra settings.
+- An oversized request now closes its connection cleanly.
+- A security test that runs with every change.
+
 ## 0.8.0, 28 November 2026
 - Hosted ObeyMe, on by itself on Bash Cloud (`OBEYME_HOSTED=1` elsewhere): anyone can create an account with just a name, email and password, then add their company once inside. Each company gets its own space, with its own database, encryption key, receipt-signing key and backups, so one company's data never sits in another's file. Sign-in, invitations, company keys, reset links and agent keys find the right company by themselves. An email belongs to one company. Data from before stays as the company "main".
 - The front page tabs are now Sign in, Create account and Join your company, with "Create an account" and "Sign in" links between them.

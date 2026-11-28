@@ -23,7 +23,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.8)
+## What works today (version 0.9)
 
 | | Status |
 |---|---|
@@ -113,10 +113,12 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `OBEYME_AUTHORISATION_REF` | NITDA authorisation that lets an installation outside Nigeria carry Level 2 |
 | `OBEYME_DEMO` | `1` for a demonstration with made-up data: every level allowed, marked everywhere |
 | `OBEYME_BACKUP_HOURS` | Hours between automatic backups (default 24, `0` turns them off) |
-| `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
+| `TRUST_PROXY` | `1` behind a reverse proxy (Caddy, nginx). On by itself on Bash Cloud |
 | `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
 | `OBEYME_HOSTED` | A hosted ObeyMe where anyone can create an account. On by itself on Bash Cloud when the service has a disk; `0` turns it off, `1` turns it on anywhere. Each company gets its own folder under `spaces/` with its own database, keys and backups. Data from before stays as the company "main" |
+| `OBEYME_HOSTED_AGENTS`, `OBEYME_HOSTED_PROVIDERS`, `OBEYME_HOSTED_TOOLS`, `OBEYME_HOSTED_PEOPLE`, `OBEYME_HOSTED_DAILY_REQUESTS` | Limits per hosted account (defaults 50, 20, 50, 200 and 5,000 a day) |
+| `OBEYME_BLOCK_PRIVATE` | `1` makes a one-company installation refuse private network addresses too (hosted always does) |
 | `OBEYME_MAX_COMPANIES` | With `OBEYME_HOSTED=1`, the most company accounts allowed (default 1000) |
 | `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |
 

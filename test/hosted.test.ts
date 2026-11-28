@@ -15,7 +15,7 @@ let model: Awaited<ReturnType<typeof upstream>>;
 before(async () => { model = await upstream("local"); });
 after(async () => { om?.proc.kill(); await model?.close(); rmSync(D, { recursive: true, force: true }); });
 
-const hosted = () => startObeyMe({ OBEYME_DATA_DIR: D, OBEYME_HOSTED: "1" });
+const hosted = () => startObeyMe({ OBEYME_DATA_DIR: D, OBEYME_HOSTED: "1", OBEYME_ALLOW_PRIVATE_URLS: "1" });
 const signUp = (c: ReturnType<typeof client>, company: string, email: string, name: string) =>
   c.call("/api/setup", "POST", { company, companyEmail: email.replace(/^[^@]+/, "info"), email, name, password: `${name}-Long-Password-1` });
 

@@ -14,6 +14,8 @@
  * Every answer carries X-ObeyMe-Receipt: the id of its Sovereignty Receipt.
  * A streamed answer gets the id in its first header; the receipt is written when the answer ends.
  */
+import { dailyFull } from "./quota.ts";
+import { guardUrl } from "./netguard.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, setting } from "./db.ts";
 import { fingerprint, seal } from "./crypto.ts";
@@ -52,6 +54,7 @@ function authenticate(req: IncomingMessage, res: ServerResponse): Agent | null {
   const day = today();
   const used = (db.prepare("SELECT requests FROM usage WHERE agent_id = ? AND day = ?").get(a.id, day) as any)?.requests ?? 0;
   if (used >= a.dailyLimit) { fail(res, 429, `${a.name} has reached its limit of ${a.dailyLimit} requests today.`, "daily_limit"); return null; }
+  if (dailyFull(day)) { fail(res, 429, "This hosted account has used today's requests. It resets at midnight (UTC).", "hosted_limit"); return null; }
   db.prepare("INSERT INTO usage (agent_id, day, requests) VALUES (?, ?, 1) ON CONFLICT(agent_id, day) DO UPDATE SET requests = requests + 1").run(a.id, day);
   db.prepare("UPDATE agents SET last_used_at = ? WHERE id = ?").run(new Date().toISOString(), a.id);
   return a;
@@ -150,6 +153,7 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let r: Response;
     try {
+      await guardUrl(at.provider.baseUrl, at.provider.name);
       r = await fetch(`${at.provider.baseUrl}${kind === "chat" ? "/chat/completions" : "/embeddings"}`, {
         method: "POST", redirect: "manual", signal: ctrl.signal,
         headers: { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) },
