@@ -34,18 +34,27 @@
         },
       },
       {
-        title: "Register your company",
+        title: "Create your account",
         pose: "point",
-        say: "It starts with one step. Your IT team installs ObeyMe, and you register your company once: its name, its business email and your own account. You become the owner, and you turn on two-step login with your phone. ObeyMe then gives you two long company keys, shown only once, each one usable by just one person.",
+        say: "Getting started is simple. On the sign-in page, tap Create an account, and enter your name, your email and a password. Turn on two-step login with your phone. Then add your company: its name and business email. ObeyMe gives you two company keys, shown only once, each usable by just one person.",
         async build(screen, api) {
-          const co = field("Company name"), mail = field("Company email"), you = field("Your work email");
-          const go = btn("Register the company");
-          screen.append(bar("Register your company"), body(co.box, mail.box, you.box, go));
+          const name = field("Your name"), email = field("Your email"), pw = field("Password");
+          const go = btn("Create account");
+          screen.append(bar("Create your account"), body(name.box, email.box, pw.box, go));
           await api.wait(600);
+          await api.type(name.v, "Amaka Obi", 55);
+          await api.type(email.v, "amaka@kolabank.ng", 40);
+          await api.type(pw.v, "••••••••••••", 40);
+          await api.tap(go);
+          await api.wait(500);
+          const co = field("Company name"), mail = field("Company email");
+          const add = btn("Add the company");
+          for (const n of [...screen.children]) if (!n.classList.contains("g-tap")) n.remove();
+          screen.append(bar("Add your company"), body(el("div", { class: "ls-p", text: "You're in. Now add your company, so you can invite your team." }), co.box, mail.box, add));
+          await api.wait(500);
           await api.type(co.v, "Kola Bank", 60);
           await api.type(mail.v, "info@kolabank.ng", 40);
-          await api.type(you.v, "amaka@kolabank.ng", 40);
-          await api.tap(go);
+          await api.tap(add);
           const keys = hidden(el("div", { class: "ls-modal" }, el("b", { text: "Save your company keys" }), el("span", { text: "Each works once. Shown only now:" }), el("div", { class: "ls-mono", text: "OBEY-7KQ2M-…-HX4TP" }), el("div", { class: "ls-mono", text: "OBEY-N3VD8-…-2RWCA" })));
           screen.querySelector(".ls-body").append(keys);
           await api.reveal(keys);
@@ -54,11 +63,11 @@
       {
         title: "Bring your team in",
         pose: "point",
-        say: "To bring a colleague in, invite them. ObeyMe gives you a link and a six-digit code, with a message ready to send. They tap Join your company, enter their work email and the code, choose a password, and they are in, with the role you chose. Five wrong codes cancel the invitation. Staff with a company key can ask to join instead, and you accept or decline.",
+        say: "To bring a colleague in, invite them. ObeyMe gives you a link and a six-digit code, with a message ready to send. They open the link, or tap Join your company on the sign-in page, enter their work email and the code, choose a password, and they are in, with the role you chose. Five wrong codes cancel the invitation. Staff with a company key can ask to join instead, and you accept or decline.",
         async build(screen, api) {
           const email = field("Work email"), code = field("Invitation code");
           const go = btn("Join");
-          const tabs = el("div", { class: "ls-row" }, el("span", { class: "ls-dot g" }), el("div", {}, el("div", { text: "Join your company" }), el("div", { class: "m", text: "Sign in · Join · Register" })));
+          const tabs = el("div", { class: "ls-row" }, el("span", { class: "ls-dot g" }), el("div", {}, el("div", { text: "Join your company" }), el("div", { class: "m", text: "Sign in or Join your company" })));
           screen.append(bar("Join Kola Bank"), body(tabs, email.box, code.box, go));
           await api.wait(700);
           await api.type(email.v, "bisi@kolabank.ng", 45);
