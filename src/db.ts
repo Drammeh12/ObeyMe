@@ -26,8 +26,10 @@ export const ROOT_DIR = resolve(process.env.OBEYME_DATA_DIR || process.env.BASHC
 mkdirSync(ROOT_DIR, { recursive: true, mode: 0o700 });
 try { chmodSync(ROOT_DIR, 0o700); } catch { /* best effort */ }
 
-/** Hosted: many companies, each in its own space, with open sign-up. */
-export const HOSTED = process.env.OBEYME_HOSTED === "1";
+/** Hosted: many companies, each in its own space, with open sign-up. On by
+ *  itself on Bash Cloud (where ObeyMe runs as a public demo); OBEYME_HOSTED=0
+ *  turns it off, OBEYME_HOSTED=1 turns it on anywhere. */
+export const HOSTED = process.env.OBEYME_HOSTED === "1" || (process.env.OBEYME_HOSTED !== "0" && !!process.env.BASHCLOUD_DISK_PATH);
 
 interface Space { id: string; dir: string; db: DatabaseSync; cache: Map<string, unknown> }
 const spaces = new Map<string, Space>();

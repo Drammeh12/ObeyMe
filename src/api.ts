@@ -101,11 +101,12 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
       if (b.company !== undefined && !auth.needsSetup() && !HOSTED) throw new HttpError(409, "This installation already has an owner.", "already_set_up");
-      if (b.company !== undefined || HOSTED) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
+      if (b.company !== undefined) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
       const register = (code: string) => {
         const u = auth.createOwner(code, String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
         const o = b.company !== undefined ? auth.setOrg(String(b.company), String(b.companyEmail || b.email)) : null;
-        const keys = auth.newCompanyKeys(u);
+        // Hosted accounts add their company after signing in; the keys come with it.
+        const keys = o || !HOSTED ? auth.newCompanyKeys(u) : [];
         issue({ kind: "admin.setup", decision: "RECORD", reason: `${u.name} set up this ObeyMe ${HOSTED ? "company account" : "installation"} as its first owner${o ? ` for ${o.name}` : ""}, and ${keys.length} company keys were made.`, policy: "administration", actor: { id: u.id, email: u.email } });
         const t = auth.startSession(u.id, ip, false);
         if (HOSTED) syncLookup();
@@ -119,7 +120,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       auth.checkNewPassword(b.password);
       if (lookup("email", email)) throw new HttpError(409, "There is already an ObeyMe account with that email. Sign in instead.", "exists");
       if (companyCount() >= MAX_COMPANIES) throw new HttpError(503, "New company accounts are paused for now. Contact Bash Lucent.", "full");
-      const id = createSpace(clean(b.company, 120));
+      const id = createSpace(clean(b.company, 120) || clean(b.name, 80));
       return inSpace(id, () => register(auth.setupCode()!));
     }
     if (method === "POST" && path === "/api/login") {

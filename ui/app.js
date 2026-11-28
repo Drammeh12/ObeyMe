@@ -142,17 +142,17 @@
   // Registering the company: once per installation. The installation code stops a stranger claiming it first.
   function setupPage() {
     const hosted = !!(STATE && STATE.hosted);
-    authPage(hosted ? "Create your company account" : "Register your company", submitter(h("form", { class: "f" },
-      field("Company name", input("company", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
-      field("Company email", input("companyEmail", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
-      h("div", { class: "two" }, field("Your name", input("name", { required: true, autocomplete: "name" })), field("Your work email", input("email", { type: "email", required: true, autocomplete: "email" }), "You sign in with this.")),
+    authPage(hosted ? "Create your account" : "Register your company", submitter(h("form", { class: "f" },
+      hosted ? null : field("Company name", input("company", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
+      hosted ? null : field("Company email", input("companyEmail", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
+      h("div", { class: "two" }, field("Your name", input("name", { required: true, autocomplete: "name" })), field(hosted ? "Your email" : "Your work email", input("email", { type: "email", required: true, autocomplete: "email" }), "You sign in with this.")),
       field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
       hosted ? null : field("Installation code", input("code", { required: true, autocomplete: "off" }), "From your IT team: it is printed in the server's log when ObeyMe first starts."),
       h("button", { class: "btn wide", type: "submit" }, hosted ? "Create account" : "Register the company"),
       hosted ? h("p", { class: "forgot" }, "Already have an account? ", linkBtn("Sign in", loginPage)) : null), async (d) => {
       const r = await api("/api/setup", { method: "POST", body: d });
-      keysPage(r.companyKeys, d.company, twoStepPage);
-    }), { lead: hosted ? "Your company gets its own private space. You become its owner, and you can invite your colleagues after this." : "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
+      if (r.companyKeys && r.companyKeys.length) keysPage(r.companyKeys, d.company, twoStepPage); else twoStepPage();
+    }), { lead: hosted ? "Free. Once you are in, you add your company and invite your team." : "You become its owner. You can invite your colleagues after this.", tabs: "reg" });
   }
   // "Register your company": one company per ObeyMe, so once it is registered this explains the way in.
   function registerPage() {
@@ -163,19 +163,19 @@
         : h("p", { text: "This ObeyMe already has an owner. If that is you, sign in and you will be asked for your company's name and email first." }),
       h("ul", { class: "small steps" },
         h("li", { text: c ? `Work at ${c.name}? Sign in, or use "Join your company" with your invitation code or company key.` : 'Invited by the owner? Use "Join your company" with your invitation code.' }),
-        h("li", { text: "Want ObeyMe for another company? Bash Lucent sets one up for you, on your own servers or in a Nigerian data centre." })),
-      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: loginPage }, "Sign in"), h("a", { class: "btn ghost", href: "/about" }, "About Bash Lucent"))), { tabs: "reg" });
+        h("li", { text: "Each company has its own ObeyMe. This one is already registered." })),
+      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: loginPage }, "Sign in"))), { tabs: "reg" });
   }
   // An owner whose ObeyMe was set up before companies existed registers it now, and gets the two company keys.
   function companySetupPage() {
-    authPage("Register your company", submitter(h("form", { class: "f" },
+    authPage(STATE.hosted ? "Add your company" : "Register your company", submitter(h("form", { class: "f" },
       field("Company name", input("name", { required: true, autocomplete: "organization", placeholder: "e.g. Kola Bank" })),
       field("Company email", input("email", { type: "email", required: true, placeholder: "e.g. info@kolabank.ng" }), "Your staff join with work emails at this address's domain."),
-      h("button", { class: "btn wide", type: "submit" }, "Register the company")), async (d) => {
+      h("button", { class: "btn wide", type: "submit" }, STATE.hosted ? "Add the company" : "Register the company")), async (d) => {
       const r = await api("/api/company", { method: "PUT", body: d });
       STATE = await api("/api/state");
       if (r.companyKeys) keysPage(r.companyKeys, d.name, boot); else boot();
-    }), { lead: "One last step before you start: your company's details, so your staff can join it." });
+    }), { lead: "You're in. Now add your company, so you can invite your team." });
   }
   // Company keys: shown once, to be kept safe; each lets one member of staff ask to join.
   function keysPage(keys, company, next) {

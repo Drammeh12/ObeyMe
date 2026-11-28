@@ -46,12 +46,22 @@ test("hosted: open sign-up, one space per company, and everything finds its comp
   assert.equal((await saleem.call("/api/state")).data.company.name, "Bash Lucent");
   assert.equal((await signUp(client(om.base), "Copy Co", "saleem@bashcloud.io", "Again")).data.code, "exists", "one account per email");
   assert.equal((await signUp(client(om.base), "Copy Co", "first@old.ng", "Again")).data.code, "exists", "including the company from before");
-  assert.equal((await client(om.base).call("/api/setup", "POST", { email: "x@y.ng", name: "No Company", password: "No-Company-Password-1" })).data.code, "bad_company");
+  
+  // ---- the simple way: an account first, then the company once inside ----
+  const ngozi = client(om.base);
+  const plain = await ngozi.call("/api/setup", "POST", { email: "ngozi@farmco.ng", name: "Ngozi", password: "Ngozi-Long-Password-1" });
+  assert.equal(plain.status, 200, JSON.stringify(plain.data));
+  assert.deepEqual(plain.data.companyKeys, [], "no keys until there is a company");
+  await ngozi.twoStep();
+  assert.equal((await ngozi.call("/api/state")).data.company, null);
+  const added = await ngozi.call("/api/company", "PUT", { name: "FarmCo", email: "info@farmco.ng" });
+  assert.equal(added.data.companyKeys.length, 2, "the company comes with its two keys");
+  assert.equal((await ngozi.call("/api/state")).data.company.name, "FarmCo");
 
   const amaka = client(om.base);
   assert.equal((await signUp(amaka, "Kola Bank", "amaka@kolabank.ng", "Amaka")).status, 200);
   await amaka.twoStep();
-  assert.equal(readdirSync(join(D, "spaces")).length, 2, "two company folders");
+  assert.equal(readdirSync(join(D, "spaces")).length, 3, "a folder per company");
   for (const sp of readdirSync(join(D, "spaces"))) assert.ok(existsSync(join(D, "spaces", sp, "obeyme.db")) && existsSync(join(D, "spaces", sp, "master.key")), "own database and own key");
 
   // ---- each company sees only itself ----

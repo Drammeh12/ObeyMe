@@ -116,7 +116,7 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `TRUST_PROXY` | `1` behind a reverse proxy (Bash Cloud, Caddy, nginx) |
 | `OBEYME_AGENT_RPM` | Requests per minute per agent (default 120) |
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
-| `OBEYME_HOSTED` | `1` for a hosted ObeyMe where anyone can create a company account. Each company gets its own folder under `spaces/` with its own database, keys and backups. Data from before stays as the company "main" |
+| `OBEYME_HOSTED` | A hosted ObeyMe where anyone can create an account. On by itself on Bash Cloud when the service has a disk; `0` turns it off, `1` turns it on anywhere. Each company gets its own folder under `spaces/` with its own database, keys and backups. Data from before stays as the company "main" |
 | `OBEYME_MAX_COMPANIES` | With `OBEYME_HOSTED=1`, the most company accounts allowed (default 1000) |
 | `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |
 
@@ -128,7 +128,7 @@ It is light: about 115 MB of memory while running, under 0.5 MB of code, and rou
 
 Bash Cloud runs in Johannesburg today, so ObeyMe there treats itself as outside Nigeria and refuses data above Level 1. That is right for trying it and for demonstrations (set `OBEYME_DEMO=1` to show every rule with made-up data). For personal, financial or government data, run it in Nigeria or on the organisation's own servers, and set `OBEYME_LOCATION` accordingly.
 
-For a public demonstration where visitors try ObeyMe themselves, set `OBEYME_HOSTED=1`: the front page then offers Sign in, Create account and Join your company, with no installation code, and every company is kept in its own space. A bank or agency still runs its own ObeyMe, in Nigeria or on its own servers, without this setting.
+On Bash Cloud, ObeyMe runs hosted: visitors tap Create account (name, email, password), turn on two-step login, then add their company and invite their team. Every company is kept in its own space. A bank or agency still runs its own ObeyMe, in Nigeria or on its own servers, without this setting.
 
 ## With Lucent Shield
 
