@@ -2,6 +2,11 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.9.1, 29 November 2026
+- Three wrong passwords or codes for one email lock its sign-in for 15 minutes, and the screen shows the way back in: a password reset with the authenticator and a recovery code, or a reset link from an owner or admin. A reset lifts the lock. Unknown emails lock the same way, so a lock reveals nothing.
+- Sessions end after 30 minutes without activity (and after 12 hours at most); the sign-in page then says why.
+- A wrong password now shows its message instead of reloading the sign-in page.
+
 ## 0.9.0, 28 November 2026
 Security hardening after a penetration test (see docs/PENTEST-2026-11-28.md; the attacks are in scripts/pentest.mjs).
 - Hosted accounts can no longer make ObeyMe call addresses inside the server's own network (SSRF): loopback, private ranges, link-local and cloud metadata, carrier-grade NAT, IPv6 local ranges and disguised forms are refused when an AI provider, tool or company sign-in is saved, and checked again by their resolved addresses before every call. Hosted addresses must be https.

@@ -128,12 +128,16 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const b = await readJson(req);
       const email = clean(b.email, 254).toLowerCase();
       if (!loginLimit(`ip:${ip}`) || !loginLimit(`email:${email}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
+      const locked = auth.lockedFor("login", email);
+      if (locked) throw auth.lockedError(locked);
       try {
         const r = auth.login(email, String(b.password ?? ""), String(b.code ?? ""), ip);
+        auth.clearFails("login", email);
         if (r.twoStep) shield.loginOk(ip, email);
         return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: !r.twoStep }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
       } catch (e) {
         if (e instanceof HttpError && e.code !== "code_needed") shield.loginFailed(ip, email);
+        if (e instanceof HttpError && (e.code === "bad_login" || e.code === "bad_code")) { const m = auth.noteFail("login", email); if (m) throw auth.lockedError(m); }
         throw e;
       }
     }
@@ -178,12 +182,15 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const b = await readJson(req);
       const email = clean(b.email, 254).toLowerCase();
       if (!loginLimit(`reset:${ip}`) || !loginLimit(`reset:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      const rLocked = auth.lockedFor("reset", email);
+      if (rLocked) throw new HttpError(423, `Too many wrong attempts. Try again in ${rLocked} minute${rLocked === 1 ? "" : "s"}, or ask your company's owner or admin for a reset link.`, "locked");
       try {
         const u = auth.resetWithCodes(email, String(b.code ?? ""), String(b.recovery ?? ""), String(b.password ?? ""));
+        auth.clearFails("reset", email); auth.clearFails("login", email);
         issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} reset their password with their authenticator and a recovery code; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
         return json(res, 200, { ok: true }), true;
       } catch (e) {
-        if (e instanceof HttpError && e.code === "reset_failed") shield.loginFailed(ip, email);
+        if (e instanceof HttpError && e.code === "reset_failed") { shield.loginFailed(ip, email); auth.noteFail("reset", email); }
         throw e;
       }
     }
@@ -191,6 +198,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       if (!loginLimit(`resetlink:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
       const u = auth.useResetLink(String(b.token ?? ""), String(b.password ?? ""), String(b.code ?? ""));
+      auth.clearFails("login", u.email);
       issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} set a new password with a reset link; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
       return json(res, 200, { ok: true }), true;
     }

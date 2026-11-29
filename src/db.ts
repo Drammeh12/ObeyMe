@@ -175,6 +175,9 @@ const MIGRATIONS: string[] = [
 
   // 7: wrong invitation codes are counted; five end the invitation.
   `ALTER TABLE invites ADD COLUMN tries INTEGER NOT NULL DEFAULT 0;`,
+
+  // 8: sessions end after a while without activity.
+  `ALTER TABLE sessions ADD COLUMN last_seen_at TEXT;`,
 ];
 
 function migrate(d: DatabaseSync): void {

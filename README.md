@@ -118,6 +118,8 @@ See [docs/API.md](docs/API.md) for every endpoint and how a tool checks that a c
 | `LUCENT_SHIELD_URL`, `LUCENT_SHIELD_APP_KEY` | Send security events to Lucent Shield |
 | `OBEYME_HOSTED` | A hosted ObeyMe where anyone can create an account. On by itself on Bash Cloud when the service has a disk; `0` turns it off, `1` turns it on anywhere. Each company gets its own folder under `spaces/` with its own database, keys and backups. Data from before stays as the company "main" |
 | `OBEYME_HOSTED_AGENTS`, `OBEYME_HOSTED_PROVIDERS`, `OBEYME_HOSTED_TOOLS`, `OBEYME_HOSTED_PEOPLE`, `OBEYME_HOSTED_DAILY_REQUESTS` | Limits per hosted account (defaults 50, 20, 50, 200 and 5,000 a day) |
+| `OBEYME_IDLE_MINUTES` | Minutes without activity before a session ends (default 30; every session also ends after 12 hours) |
+| `OBEYME_LOCK_AFTER`, `OBEYME_LOCK_MINUTES` | Wrong passwords or codes before sign-in for that email is locked, and for how long (defaults 3 and 15) |
 | `OBEYME_BLOCK_PRIVATE` | `1` makes a one-company installation refuse private network addresses too (hosted always does) |
 | `OBEYME_MAX_COMPANIES` | With `OBEYME_HOSTED=1`, the most company accounts allowed (default 1000) |
 | `OBEYME_LICENCE_URL`, `OBEYME_LICENCE_KEY` | Link this ObeyMe to the Bash Lucent Console (see below). Unset, ObeyMe contacts no one |

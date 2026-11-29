@@ -6,6 +6,7 @@
 (() => {
   "use strict";
   const root = document.getElementById("root");
+  let ENDED = false;
   let ME = null, CAN = {}, VIEW = "overview", PENDING = 0, STATE = null, JOINS = 0, LIC = null;
 
   // ---------- helpers ----------
@@ -26,7 +27,8 @@
   async function api(path, opts = {}) {
     const r = await fetch(path, { method: opts.method || "GET", headers: opts.body !== undefined ? { "content-type": "application/json" } : {}, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, credentials: "same-origin" });
     let data = null; try { data = await r.json(); } catch { /* none */ }
-    if (r.status === 401 && path !== "/api/state") { boot(); throw new Error("Please sign in again."); }
+    // Only an ended session sends people back to sign in; a wrong password just shows its message.
+    if (r.status === 401 && data && data.code === "signed_out" && ME) { ME = null; ENDED = true; boot(); throw new Error("Please sign in again."); }
     if (!r.ok) { const e = new Error((data && data.error) || `Request failed (${r.status})`); e.code = data && data.code; throw e; }
     return data;
   }
@@ -189,12 +191,24 @@
       h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Sign in"),
       h("p", { class: "forgot" }, linkBtn("Forgot password?", forgotPage)),
       STATE.hosted ? h("p", { class: "forgot" }, "Don't have an account? ", linkBtn("Create an account", setupPage)) : null), async (d) => {
-      const r = await api("/api/login", { method: "POST", body: d });
+      let r;
+      try { r = await api("/api/login", { method: "POST", body: d }); }
+      catch (x) { if (x.code === "locked") return lockedPage(x.message); throw x; }
       if (r.twoStepNeeded) twoStepPage(); else boot();
     });
+    const ended = ENDED; ENDED = false;
     authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", ssoOn()
       ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password"), form)
-      : form, { tabs: "in" });
+      : form, { tabs: "in", lead: ended ? "You were signed out after a while without activity, to keep your account safe. Sign in again." : null });
+  }
+  // Too many wrong attempts: the form is closed, and the way back in is shown.
+  function lockedPage(message) {
+    authPage("Sign-in locked", h("div", {},
+      h("p", { text: message }),
+      h("ul", { class: "small steps" },
+        h("li", { text: "Have your authenticator app and one of your recovery codes? Reset your password now." }),
+        h("li", { text: "Staff without recovery codes: ask your company's owner or admin for a password reset link, or for a new invitation to join." })),
+      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: forgotPage }, "Reset your password"), h("button", { class: "btn ghost", type: "button", onclick: loginPage }, "Back"))), { tabs: "in" });
   }
   // Joining: with an invitation (link and/or 6-digit code) or a company key. One form for both.
   // An invitation link opens this page with its token filled in.

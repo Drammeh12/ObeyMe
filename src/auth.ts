@@ -83,7 +83,10 @@ function insertUser(email: string, name: string, role: Role, password: string): 
 }
 
 // ---- sessions ----
+// A session ends after 12 hours, or sooner after OBEYME_IDLE_MINUTES (default 30) without activity.
 const SESSION_MS = 12 * 3600_000;
+export const IDLE_MINUTES = Math.max(0.05, Number(process.env.OBEYME_IDLE_MINUTES) || 30);
+const IDLE_MS = IDLE_MINUTES * 60_000;
 export function startSession(uid: string, ip: string, twoStep: boolean): string {
   const t = token("oms_");
   db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ip, two_step) VALUES (?, ?, ?, ?, ?, ?)").run(sha256(t), uid, now(), new Date(Date.now() + SESSION_MS).toISOString(), ip, twoStep ? 1 : 0);
@@ -96,13 +99,43 @@ export function session(t: string | undefined): { user: User; twoStep: boolean; 
   const h = sha256(t);
   const r = db.prepare("SELECT * FROM sessions WHERE token_hash = ?").get(h) as any;
   if (!r) return null;
-  if (Date.parse(r.expires_at) < Date.now()) { db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(h); return null; }
+  const seen = Date.parse(r.last_seen_at || r.created_at);
+  if (Date.parse(r.expires_at) < Date.now() || Date.now() - seen > IDLE_MS) { db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(h); return null; }
+  if (Date.now() - seen > 30_000) db.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").run(now(), h);
   const u = userById(r.user_id);
   if (!u || u.disabled) return null;
   return { user: u, twoStep: !!r.two_step, tokenHash: h };
 }
 export const endSession = (tokenHash: string) => db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
 export const endAllSessions = (uid: string) => db.prepare("DELETE FROM sessions WHERE user_id = ?").run(uid);
+
+// ---- locking out password guessing ----
+// After OBEYME_LOCK_AFTER (default 3) wrong passwords or codes for one email, sign-in for
+// that email is locked for OBEYME_LOCK_MINUTES (default 15), whether or not the email exists
+// (so a lock reveals nothing). The way back in is a password reset: the person's authenticator
+// and a recovery code, or a reset link from an owner or admin. A reset lifts the lock.
+// A lock is not permanent on purpose: otherwise anyone could lock anyone out for good.
+export const LOCK_AFTER = Math.max(1, Number(process.env.OBEYME_LOCK_AFTER) || 3);
+export const LOCK_MINUTES = Math.max(1, Number(process.env.OBEYME_LOCK_MINUTES) || 15);
+const fails = new Map<string, { n: number; until: number }>();
+const lockKey = (kind: string, email: string) => `${kind}:${String(email ?? "").trim().toLowerCase()}`;
+export function lockedFor(kind: string, email: string): number {
+  const f = fails.get(lockKey(kind, email));
+  if (!f || f.until <= Date.now()) return 0;
+  return Math.ceil((f.until - Date.now()) / 60_000);
+}
+/** Counts a wrong attempt; returns the minutes locked if this one locked it. */
+export function noteFail(kind: string, email: string): number {
+  const k = lockKey(kind, email);
+  const f = fails.get(k);
+  const n = (f && f.until === 0 ? f.n : 0) + 1;
+  if (n >= LOCK_AFTER) { fails.set(k, { n: 0, until: Date.now() + LOCK_MINUTES * 60_000 }); return LOCK_MINUTES; }
+  fails.set(k, { n, until: 0 });
+  if (fails.size > 50_000) fails.clear();
+  return 0;
+}
+export const clearFails = (kind: string, email: string) => fails.delete(lockKey(kind, email));
+export const lockedError = (minutes: number) => new HttpError(423, `Too many wrong attempts, so sign-in for this email is locked for ${minutes} minute${minutes === 1 ? "" : "s"}. To get in now, reset your password with your authenticator code and a recovery code, or ask your company's owner or admin for a reset link.`, "locked");
 
 /** Password, then the authenticator code (or a recovery code). */
 export function login(email: string, password: string, code: string, ip: string): { token: string; user: User; twoStep: boolean } {
