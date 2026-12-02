@@ -299,7 +299,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["ask", "Ask AI"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["ask", "Ask ObeyMe"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
@@ -627,7 +627,7 @@
     return h("div", { class: "card" }, h("h2", { text: "Try an action" }), h("p", { class: "sub", text: "Ask to do something as an agent would. ObeyMe decides from that agent's permissions: done alone, held for one or two people to approve, or refused." }), f, out);
   }
 
-  // ---------- Ask AI ----------
+  // ---------- Ask ObeyMe ----------
   // A chat for staff, like ChatGPT or Claude, through one of the organisation's agents. Every message,
   // document and picture is checked by ObeyMe before it goes anywhere, and each answer has a
   // signed receipt. Conversations are kept only in this browser; a refused message is never kept or sent again.
@@ -692,7 +692,7 @@
     if (!mine.length || !aliases.length) {
       return shell(h("div", { class: "empty" }, h("b", { text: !aliases.length ? "No AI model yet." : "No agent you can use yet." }),
         !aliases.length ? (CAN.manage ? h("a", { href: "#providers", text: "Add an AI provider and a model" }) : "Ask an administrator to add an AI provider.")
-          : (CAN.manage ? h("a", { href: "#agents", text: "Register an agent first" }) : "Ask an administrator to make you responsible for an agent.")), "Ask AI", "Chat with your organisation's AI. Every message is checked against your data levels before it goes anywhere.");
+          : (CAN.manage ? h("a", { href: "#agents", text: "Register an agent first" }) : "Ask an administrator to make you responsible for an agent.")), "Ask ObeyMe", "Chat with your organisation's AI. Every message is checked against your data levels before it goes anywhere.");
     }
     loadChats();
     if (!mine.some((a) => a.id === CHAT_AGENT)) CHAT_AGENT = mine[0].id;
@@ -851,7 +851,7 @@
           h("label", { class: "pick" }, h("span", { text: "Ask as" }), agentSel), h("label", { class: "pick" }, h("span", { text: "Model" }), modelSel), routeNote),
         log, form, note,
         h("p", { class: "tiny muted ask-foot", text: "Every message, document and picture is checked by ObeyMe first and gets a signed receipt." }))),
-      "Ask AI", "Chat with your organisation's AI, safely.");
+      "Ask ObeyMe", "Your organisation's AI models, through ObeyMe: every message checked, every answer signed.");
     setTimeout(() => box.focus(), 50);
   }
 
