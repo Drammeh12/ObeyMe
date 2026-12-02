@@ -407,7 +407,7 @@ footer.sov .motto p { font-size: 14px; }
   .nav a { padding: 6px 12px; }
 }
 
-/* Ask AI: a chat screen like ChatGPT or Claude */
+/* Ask ObeyMe: a familiar chat screen */
 .askwrap { display: grid; grid-template-columns: 230px 1fr; gap: 16px; height: calc(100vh - 150px); min-height: 520px; }
 .convs { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; border-right: 1px solid var(--line); padding-right: 12px; }
 .convs-note { margin: 2px 0 8px; }

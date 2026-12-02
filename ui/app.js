@@ -628,7 +628,7 @@
   }
 
   // ---------- Ask ObeyMe ----------
-  // A chat for staff, like ChatGPT or Claude, through one of the organisation's agents. Every message,
+  // A chat for staff, like the AI chat apps people know, through one of the organisation's agents. Every message,
   // document and picture is checked by ObeyMe before it goes anywhere, and each answer has a
   // signed receipt. Conversations are kept only in this browser; a refused message is never kept or sent again.
   let CHATS = [], CHAT_ID = null, CHAT_AGENT = null, CHAT_MODEL = null, ASKING = null;

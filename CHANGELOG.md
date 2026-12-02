@@ -7,7 +7,7 @@ Every version, with its date and what changed. When NITDA, the CBN or the Nigeri
 - Sensitive names: in Settings, an organisation lists its own sensitive names (customers, companies, projects, people). They count as Level 2, are masked or hidden like identifiers, and the list is sealed with the master key.
 
 ## 0.9.3, 2 December 2026
-- Ask ObeyMe (formerly Ask AI) now works like ChatGPT or Claude: saved conversations (in the browser only), answers that type out as they arrive with headings, lists and tables, a stop button, copy, and suggestions to start.
+- Ask ObeyMe (formerly Ask AI) now works like the AI chat apps people know: saved conversations (in the browser only), answers that type out as they arrive with headings, lists and tables, a stop button, copy, and suggestions to start.
 - Documents: attach PDF, Word, Excel, PowerPoint or text files. They are read in the browser and sent as text, so ObeyMe checks every word; a document with a BVN is held to Level 3 like a typed one. A scanned PDF with no text is refused with a clear message.
 - Pictures can be attached and follow the rule for what ObeyMe cannot read.
 - Settings: an organisation can choose to treat pictures and scanned files as Level 3 (the default) or at the agent's own level. The choice is recorded, and the readiness check flags it.
