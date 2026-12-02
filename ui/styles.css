@@ -353,3 +353,56 @@ footer.sov .motto p { font-size: 14px; }
 .steps { margin: 10px 0 0; padding-left: 18px; color: var(--ink2); }
 .steps li + li { margin-top: 6px; }
 .secret .mono { white-space: pre-wrap; }
+
+/* ---- December 2026: deeper blue, and calmer sizes on laptops ---- */
+:root {
+  --paper: #050c1e; --white: #0b1631; --line: #172a52; --line2: #243d70;
+  --brand: #1d4ed8; --brand-hover: #1e40af; --brand-t: rgba(29, 78, 216, .18);
+  --night: #061127; --night2: #0f2250; --night-line: #18305e; --glow: #5b9bff;
+}
+.auth { background: radial-gradient(120% 70% at 50% 0%, #0f2a62 0%, #071330 55%, #040a1a 100%); }
+.auth .card { background: rgba(9, 20, 45, .86); }
+.sky .g1 { background: rgba(37, 64, 160, .38); }
+.sky .g2 { background: rgba(23, 52, 140, .38); }
+.auth-tabs { background: rgba(8, 18, 42, .75); }
+.page-hero { background: radial-gradient(120% 120% at 80% 0%, #0f2a62 0%, var(--night) 65%); }
+.hero-api { background: linear-gradient(135deg, var(--night) 0%, #0f2a62 100%); }
+
+/* the side menu scrolls on short screens, so the signed-in person is always reachable */
+.side { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--night-line) transparent; }
+.side .me { margin-bottom: 8px; border-radius: 10px; background: rgba(255, 255, 255, .03); border: 1px solid var(--night-line); }
+
+@media (min-width: 861px) {
+  body { font-size: 14.5px; line-height: 1.55; }
+  h1 { font-size: 23px; } h2 { font-size: 17px; } h3 { font-size: 15px; }
+  .small { font-size: 13px; }
+  .shell { grid-template-columns: 220px 1fr; }
+  .side { padding: 16px 12px; }
+  .brand.logo img.wordmark { height: 52px; }
+  .nav a { padding: 7px 12px; font-size: 14.5px; }
+  main { padding: 20px 26px 50px; }
+  .top { margin-bottom: 14px; }
+  .card { padding: 16px; border-radius: 12px; }
+  .card .sub { font-size: 13.5px; }
+  .stat b { font-size: 24px; }
+  .stat span, .row .m { font-size: 13px; }
+  .row { padding: 10px 12px; }
+  .kill { padding: 8px 16px; font-size: 14px; }
+  .btn { padding: 8px 14px; font-size: 14px; }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+  input.i, select.i, textarea.i { padding: 8px 11px; }
+  label.l { font-size: 13.5px; }
+  table.t { font-size: 13.5px; }
+  .auth .brand.logo img.wordmark { height: 68px; }
+  .motto p { font-size: 14px; }
+  .auth .card h2 { font-size: 18px; }
+  .page-hero h1 { font-size: 30px; }
+  .page-hero p { font-size: 15.5px; }
+  main.page h2 { font-size: 19px; }
+  .motive blockquote p { font-size: 20px; }
+}
+@media (min-width: 861px) and (max-height: 760px) {
+  .brand.logo img.wordmark { height: 42px; }
+  .brand { padding-bottom: 10px; }
+  .nav a { padding: 6px 12px; }
+}
