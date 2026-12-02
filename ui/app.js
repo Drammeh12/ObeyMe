@@ -700,8 +700,34 @@
 
     const agentSel = select("agent", mine.map((a) => [a.id, `${a.name} · Level ${a.level}`]), CHAT_AGENT);
     const modelSel = select("model", aliases.map((x) => [x, x]), CHAT_MODEL);
-    agentSel.onchange = () => { CHAT_AGENT = agentSel.value; };
-    modelSel.onchange = () => { CHAT_MODEL = modelSel.value; };
+    // Where the chosen model sends a message, worked out the same way ObeyMe decides: everyday questions,
+    // and questions with customer details (which make a message Level 3).
+    const WHERE = { on_premises: "on your own premises", nigeria: "in Nigeria", outside: "outside Nigeria" };
+    const maxHere = (STATE && STATE.installation && STATE.installation.maxLevel) || 4;
+    const routeFor = (alias, a, detected) => {
+      const level = Math.max(a.level, detected);
+      if (a.models && a.models.length && !a.models.includes(alias)) return { refused: `refused, because ${a.name} may not use ${alias}` };
+      if (level > maxHere) return { refused: `refused, because this ObeyMe runs outside Nigeria` };
+      for (const m of pv.models.filter((x) => x.alias === alias).sort((x, y) => x.priority - y.priority)) {
+        const p = byId[m.providerId];
+        if (!p || !p.enabled) continue;
+        if (p.maxLevel >= level) return { p };
+        if (a.sensitive === "redact" && detected > a.level && p.maxLevel >= a.level) return { p, hidden: true };
+      }
+      return { refused: `refused, because no provider for ${alias} may receive Level ${level} data` };
+    };
+    const say = (r) => r.refused || `${r.p.name}, ${WHERE[r.p.location] || r.p.location}${r.hidden ? ", with the details hidden" : ""}`;
+    const routeNote = h("div", { class: "routes", "aria-live": "polite" });
+    const drawRoutes = () => {
+      const a = mine.find((x) => x.id === CHAT_AGENT);
+      if (!a) return routeNote.replaceChildren();
+      if (a.level >= 3) return routeNote.replaceChildren(h("span", {}, h("b", { text: `Everything ${a.name} sends is Level ${a.level}: ` }), say(routeFor(CHAT_MODEL, a, a.level))));
+      routeNote.replaceChildren(
+        h("span", {}, h("b", { text: "Everyday questions: " }), say(routeFor(CHAT_MODEL, a, 1))),
+        h("span", {}, h("b", { text: "With customer details (BVN, NIN, card or account): " }), say(routeFor(CHAT_MODEL, a, 3))));
+    };
+    agentSel.onchange = () => { CHAT_AGENT = agentSel.value; drawRoutes(); };
+    modelSel.onchange = () => { CHAT_MODEL = modelSel.value; drawRoutes(); };
     const list = h("nav", { class: "convs", "aria-label": "Conversations" });
     const log = h("div", { class: "chatlog", "aria-live": "polite" });
     const box = h("textarea", { class: "composer-in", rows: 1, placeholder: "Message your AI…", "aria-label": "Your message" });
@@ -743,7 +769,7 @@
         m.imageCount && !(m.images && m.images.length) ? h("p", { class: "small", text: `${m.imageCount} picture${m.imageCount === 1 ? "" : "s"} attached` }) : null,
         m.text ? h("p", { text: m.text }) : null);
       const meta = h("div", { class: "msg-meta" }, decisionPill(m.pending ? "PENDING" : m.ok ? (m.redacted ? "RESTRICT" : "ALLOW") : "DENY"), m.level ? lvl(m.level) : null,
-        h("span", { class: "small muted", text: m.ok ? (m.location || "") : (m.code || "") }));
+        h("span", { class: "small muted", text: m.pending ? "" : m.ok ? [m.provider ? `Answered by ${m.provider}` : "", m.location].filter(Boolean).join(", ") : (m.code || "") }));
       const copy = m.ok && !m.pending ? h("button", { class: "linklike", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(m.text); toast("Copied."); } catch { toast("Could not copy.", true); } } }, "Copy") : null;
       return h("div", { class: `msg ai${m.ok ? "" : " no"}` }, meta,
         m.pending && !m.text ? h("div", { class: "typing", "aria-label": "Waiting for the answer" }, h("i"), h("i"), h("i")) : m.ok ? md(m.text) : h("p", { text: m.text }),
@@ -788,7 +814,7 @@
           body: JSON.stringify({ agentId: CHAT_AGENT, model: CHAT_MODEL, stream: true, messages: [...history.slice(-30), { role: "user", content }] }) });
         const rid = r.headers.get("x-obeyme-receipt");
         if (r.ok && String(r.headers.get("content-type")).includes("event-stream")) {
-          aiMsg.level = Number(r.headers.get("x-obeyme-level")) || null; aiMsg.location = decodeURIComponent(r.headers.get("x-obeyme-location") || ""); aiMsg.redacted = r.headers.get("x-obeyme-redacted") === "true"; aiMsg.receipt = rid;
+          aiMsg.level = Number(r.headers.get("x-obeyme-level")) || null; aiMsg.location = decodeURIComponent(r.headers.get("x-obeyme-location") || ""); aiMsg.provider = decodeURIComponent(r.headers.get("x-obeyme-provider") || ""); aiMsg.redacted = r.headers.get("x-obeyme-redacted") === "true"; aiMsg.receipt = rid;
           const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", last = 0;
           for (;;) {
             const { value, done } = await reader.read(); if (done) break;
@@ -804,7 +830,7 @@
           if (!aiMsg.text) aiMsg.text = "(No answer came back.)";
         } else {
           let j = null; try { j = await r.json(); } catch { /* none */ }
-          if (r.ok) { const o = j.obeyme || {}; Object.assign(aiMsg, { pending: false, text: j.choices?.[0]?.message?.content ?? "", level: o.level, location: o.location, redacted: o.redacted, receipt: o.receipt || rid }); }
+          if (r.ok) { const o = j.obeyme || {}; Object.assign(aiMsg, { pending: false, text: j.choices?.[0]?.message?.content ?? "", level: o.level, location: o.location, provider: o.provider, redacted: o.redacted, receipt: o.receipt || rid }); }
           else {
             Object.assign(aiMsg, { pending: false, ok: false, text: (j && (j.error?.message || j.error)) || `Refused (${r.status}).`, code: j?.error?.code || j?.code, level: j?.error?.level, receipt: rid });
             // A refused message is not kept: only a note that it was refused.
@@ -818,11 +844,11 @@
       saveChats(); draw(); drawList(); box.focus();
     });
 
-    draw(); drawList();
+    draw(); drawList(); drawRoutes();
     shell(h("div", { class: "askwrap" }, list,
       h("section", { class: "askmain" },
         h("div", { class: "askbar" }, h("button", { class: "btn ghost small convs-toggle", type: "button", onclick: () => document.body.classList.toggle("convs-open") }, "Chats"),
-          h("label", { class: "pick" }, h("span", { text: "Ask as" }), agentSel), h("label", { class: "pick" }, h("span", { text: "Model" }), modelSel)),
+          h("label", { class: "pick" }, h("span", { text: "Ask as" }), agentSel), h("label", { class: "pick" }, h("span", { text: "Model" }), modelSel), routeNote),
         log, form, note,
         h("p", { class: "tiny muted ask-foot", text: "Every message, document and picture is checked by ObeyMe first and gets a signed receipt." }))),
       "Ask AI", "Chat with your organisation's AI, safely.");

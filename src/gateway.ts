@@ -182,7 +182,7 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     if (stream && r.ok && String(r.headers.get("content-type") ?? "").includes("text/event-stream") && r.body) {
       providerHealth(at.provider.id, true);
       const rid = reserveId();
-      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff", "X-ObeyMe-Receipt": rid, "X-ObeyMe-Level": String(at.level), "X-ObeyMe-Location": encodeURIComponent(route.location), "X-ObeyMe-Redacted": String(at.redact) });
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff", "X-ObeyMe-Receipt": rid, "X-ObeyMe-Level": String(at.level), "X-ObeyMe-Location": encodeURIComponent(route.location), "X-ObeyMe-Provider": encodeURIComponent(at.provider.name), "X-ObeyMe-Redacted": String(at.redact) });
       res.on("close", () => ctrl.abort());
       const reader = r.body.getReader();
       const dec = new TextDecoder();

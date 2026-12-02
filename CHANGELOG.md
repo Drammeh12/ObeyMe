@@ -8,6 +8,7 @@ Every version, with its date and what changed. When NITDA, the CBN or the Nigeri
 - Pictures can be attached and follow the rule for what ObeyMe cannot read.
 - Settings: an organisation can choose to treat pictures and scanned files as Level 3 (the default) or at the agent's own level. The choice is recorded, and the readiness check flags it.
 - A refused message is never kept in the conversation or sent again with later ones.
+- Every answer says which provider answered and where. Under the model choice, Ask AI shows where that model sends everyday questions and where it sends questions with customer details, worked out by the same rules ObeyMe uses.
 
 ## 0.9.2, 2 December 2026
 - Pictures, files and sound inside a message cannot be checked for a BVN, NIN, card or account number, so ObeyMe now treats them as Level 3: they never go to a provider that may not receive Level 3 data. An agent set to hide identifiers sends the text with the picture or file removed instead.
