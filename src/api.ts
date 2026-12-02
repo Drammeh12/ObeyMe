@@ -4,7 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, now, setting, setSetting, HOSTED, inSpace, lookup, spaceExists, syncLookup, createSpace, companyCount } from "./db.ts";
-import { open, masterFromEnv, receiptKeyId, sha256 } from "./crypto.ts";
+import { open, seal, masterFromEnv, receiptKeyId, sha256 } from "./crypto.ts";
 import { HttpError, json, readJson, clientIp, cookies, sameSite, sessionCookie, limiter, clean } from "./http.ts";
 import * as auth from "./auth.ts";
 import * as reg from "./registry.ts";
@@ -17,7 +17,7 @@ import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
-import { chatAs } from "./gateway.ts";
+import { chatAs, sensitiveWords } from "./gateway.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -468,7 +468,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       await licence.checkIn();
       return json(res, 200, { licence: { enabled: true, state: licence.state(), suspended: licence.suspended().on } }), true;
     }
-    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), unreadable: setting("unreadable", "level3"), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
+    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), unreadable: setting("unreadable", "level3"), sensitiveWords: auth.can(w.user.role, "manage") ? sensitiveWords() : [], keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
     if (path === "/api/settings" && method === "PUT") {
       need(w, "manage");
       const b = await readJson(req);
@@ -477,11 +477,19 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
         setSetting("logging", b.logging);
       }
       if (b.delegation !== undefined) setSetting("delegation_on", !!b.delegation);
+      if (b.sensitiveWords !== undefined) {
+        // The organisation's own sensitive names: customers, companies, projects, people. Sealed with the master key; receipts only ever count them.
+        if (!Array.isArray(b.sensitiveWords) || b.sensitiveWords.length > 1000) throw new HttpError(400, "Up to 1,000 sensitive names.", "bad_words");
+        const seen = new Set<string>();
+        const list = b.sensitiveWords.map((x: any) => ({ term: clean(x?.term, 80), tag: clean(x?.tag, 20).toLowerCase().replace(/[^a-z]/g, "") || "name" }))
+          .filter((x: any) => x.term.length >= 2 && !seen.has(x.term.toLowerCase()) && seen.add(x.term.toLowerCase()));
+        setSetting("sensitive_words", { sealed: seal(JSON.stringify(list), "sensitive_words") });
+      }
       if (b.unreadable !== undefined) {
         if (!["level3", "agent"].includes(b.unreadable)) throw new HttpError(400, "Choose how to treat pictures and scanned files.", "bad_unreadable");
         setSetting("unreadable", b.unreadable);
       }
-      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures and scanned files treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}.`);
+      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures and scanned files treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}, ${sensitiveWords().length} sensitive names listed.`);
       return json(res, 200, { ok: true }), true;
     }
 

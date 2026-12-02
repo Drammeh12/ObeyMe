@@ -2,6 +2,10 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.9.4, 2 December 2026
+- Masking (data anonymisation): an agent can be set to mask. Before a request goes to an AI that may not receive its level, each BVN, NIN, card, account, phone number, email address and listed name becomes a placeholder such as [CUSTOMER_1] or [ACCOUNT_1]; the same value always gets the same placeholder. When the answer comes back, ObeyMe puts the real details back. The AI abroad does the work without ever seeing who the customer is. The real values stay in memory for that one request and are never stored; receipts only count what was masked.
+- Sensitive names: in Settings, an organisation lists its own sensitive names (customers, companies, projects, people). They count as Level 2, are masked or hidden like identifiers, and the list is sealed with the master key.
+
 ## 0.9.3, 2 December 2026
 - Ask ObeyMe (formerly Ask AI) now works like ChatGPT or Claude: saved conversations (in the browser only), answers that type out as they arrive with headings, lists and tables, a stop button, copy, and suggestions to start.
 - Documents: attach PDF, Word, Excel, PowerPoint or text files. They are read in the browser and sent as text, so ObeyMe checks every word; a document with a BVN is held to Level 3 like a typed one. A scanned PDF with no text is refused with a clear message.

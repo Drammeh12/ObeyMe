@@ -79,6 +79,29 @@ test("ObeyMe end to end", async () => {
   assert.ok(!sent.includes("22123456789") && !sent.includes("08031234567") && sent.includes("[BVN hidden]"), "the redacting agent sends a copy with identifiers hidden");
   assert.equal(r.data.obeyme.redacted, true);
 
+  // masking: the organisation's sensitive names and identifiers go out as placeholders and come back as the real values
+  assert.equal((await owner.call("/api/settings", "PUT", { sensitiveWords: [{ term: "Ade Stores", tag: "customer" }, { term: "ade stores", tag: "customer" }, { term: "x", tag: "y" }] })).status, 200);
+  assert.deepEqual((await owner.call("/api/settings")).data.sensitiveWords, [{ term: "Ade Stores", tag: "customer" }], "duplicates and one-letter names are dropped");
+  const masker = (await owner.call("/api/agents", "POST", { name: "Letter Writer", ownerId: me.id, department: "Credit", purpose: "Tests", level: 1, sensitive: "mask" })).data;
+  assert.equal(masker.agent.sensitive, "mask");
+  const M = agentClient(om.base, masker.key);
+  r = await ask(M, "foreign-only", "Remind Ade Stores, acct 0123456789.");
+  assert.equal(r.status, 200);
+  const out = JSON.stringify(foreign.received.at(-1).body);
+  assert.ok(!out.includes("Ade Stores") && !out.includes("0123456789") && out.includes("[CUSTOMER_1]") && out.includes("[ACCOUNT_1]"), "the AI abroad sees placeholders only");
+  assert.equal(r.data.choices[0].message.content, "Foreign answered: Remind Ade Stores, acct 0123456789.", "the real details are put back in the answer");
+  assert.equal(r.data.obeyme.masked, true);
+  const mr = (await owner.call(`/api/receipts/${r.data.obeyme.receipt}`)).data.receipt.body;
+  assert.match(mr.reason, /placeholders/);
+  assert.ok(!JSON.stringify(mr).includes("Ade Stores"), "the receipt does not keep the real name");
+  const ms = await fetch(om.base + "/v1/chat/completions", { method: "POST", headers: { authorization: `Bearer ${masker.key}`, "content-type": "application/json" }, body: JSON.stringify({ model: "foreign-only", stream: true, messages: [{ role: "user", content: "Remind Ade Stores." }] }) });
+  assert.match(await ms.text(), /Foreign answered: Remind Ade Stores\./, "a streamed masked answer arrives restored");
+  assert.equal(ms.headers.get("x-obeyme-masked"), "true");
+  assert.equal((await ask(A, "foreign-only", "A reminder for ade stores")).status, 403, "a listed name makes a request sensitive for agents that keep it in Nigeria");
+  const sdb = new DatabaseSync(join(om.dataDir, "obeyme.db"));
+  assert.ok(!JSON.stringify(sdb.prepare("SELECT * FROM settings").all()).includes("Ade Stores"), "the list is sealed");
+  sdb.close();
+
   // pictures and files cannot be checked, so they count as Level 3 and never go abroad
   const pic = [{ role: "user", content: [{ type: "text", text: "Read this statement" }, { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] }];
   const before3 = foreign.received.length;

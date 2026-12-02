@@ -18,10 +18,10 @@ import { dailyFull } from "./quota.ts";
 import { guardUrl } from "./netguard.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, setting } from "./db.ts";
-import { fingerprint, seal } from "./crypto.ts";
+import { fingerprint, seal, open } from "./crypto.ts";
 import { HttpError, json, readJson, clientIp, limiter, readCapped } from "./http.ts";
 import { agentByKey, models, providers, providerKey, providerHealth, LOCATION_TEXT, type Agent } from "./registry.ts";
-import { scan, levelOf, redact, summarise, LABEL } from "./detect.ts";
+import { scanWith, levelOf, redact, summarise, LABEL, Masker, type Word } from "./detect.ts";
 import { plan, allowedModel } from "./policy.ts";
 import { issue, reserveId, get as getReceipt } from "./receipts.ts";
 import * as install from "./location.ts";
@@ -72,10 +72,18 @@ function textOf(content: unknown): string {
   if (Array.isArray(content)) return content.map((p: any) => (p && p.type === "text" ? String(p.text ?? "") : "")).join("\n");
   return "";
 }
-function redactMessages(messages: any[]): any[] {
+/** The names this organisation listed as sensitive (Settings). */
+export function sensitiveWords(): Word[] {
+  // Sealed with the master key, like provider keys: a copy of the database alone does not show the names.
+  const v = setting<{ sealed?: string } | null>("sensitive_words", null);
+  if (!v || !v.sealed) return [];
+  try { return JSON.parse(open(v.sealed, "sensitive_words")); } catch { return []; }
+}
+/** A copy of the messages with every identifier and listed name changed by f; pictures and files are removed. */
+function mapMessages(messages: any[], f: (t: string) => string): any[] {
   return messages.map((m) => {
-    if (typeof m.content === "string") return { ...m, content: redact(m.content) };
-    if (Array.isArray(m.content)) return { ...m, content: m.content.map((p: any) => (p && p.type === "text" ? { ...p, text: redact(String(p.text ?? "")) } : { type: "text", text: "[picture or file removed]" })) };
+    if (typeof m.content === "string") return { ...m, content: f(m.content) };
+    if (Array.isArray(m.content)) return { ...m, content: m.content.map((p: any) => (p && p.type === "text" ? { ...p, text: f(String(p.text ?? "")) } : { type: "text", text: "[picture or file removed]" })) };
     return m;
   });
 }
@@ -90,7 +98,7 @@ function embedText(input: unknown): string | null {
   if (Array.isArray(input) && input.every((x) => typeof x === "string")) return input.join("\n");
   return null;
 }
-const redactInput = (input: unknown) => (typeof input === "string" ? redact(input) : (input as string[]).map((x) => redact(x)));
+const mapInput = (input: unknown, f: (t: string) => string) => (typeof input === "string" ? f(input) : (input as string[]).map((x) => f(x)));
 
 /**
  * One path for chat, streamed chat and embeddings: the same checks, routing,
@@ -121,7 +129,9 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     shield.denied(clientIp(req), where);
     return fail(res, 403, `${a.name} is not allowed to use ${alias}.`, "model_not_allowed", {}, r.id);
   }
-  const hits = scan(text);
+  const words = sensitiveWords();
+  const hide = (t: string) => redact(t, scanWith(t, words));
+  const hits = scanWith(text, words);
   let detected = levelOf(hits);
   const sensitive = summarise(hits);
   // Pictures, files and sound cannot be checked for identifiers, so they count as Level 3:
@@ -155,9 +165,13 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
   const timeoutMs = Number(process.env.OBEYME_UPSTREAM_TIMEOUT_MS) || (stream ? 300_000 : 60_000);
   for (const at of p.attempts) {
     const route = { provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], model: at.model.upstream };
+    // Masking: details become placeholders such as [CUSTOMER_1] on the way out and are put back in the answer.
+    // The real values live only in this masker, for this request. A masked answer is not streamed, so every placeholder can be put back.
+    const masker = at.redact && a.sensitive === "mask" && kind === "chat" ? new Masker(words) : null;
+    const change = masker ? (t: string) => masker.mask(t) : hide;
     const upstreamBody = kind === "chat"
-      ? { ...extra, model: at.model.upstream, messages: at.redact ? redactMessages(body.messages) : body.messages, stream }
-      : { ...extra, model: at.model.upstream, input: at.redact ? redactInput(body.input) : body.input };
+      ? { ...extra, model: at.model.upstream, messages: at.redact ? mapMessages(body.messages, change) : body.messages, stream: stream && !masker }
+      : { ...extra, model: at.model.upstream, input: at.redact ? mapInput(body.input, hide) : body.input };
     const key = providerKey(at.provider.id);
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -176,7 +190,9 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
       continue;
     }
     const base = { kind: kindName, policy: "data-level-routing", agent: agentRef, authority, level: { declared: a.level, detected, effective: at.level }, route, sensitive, redacted: at.redact, promptHash };
-    const allowReason = at.redact ? `Sent to ${at.provider.name} with ${sensitive.map((s) => LABEL[s.type]).join(", ")} hidden, because it may only receive Level ${at.provider.maxLevel} data.` : `Level ${at.level} request; ${at.provider.name} may receive up to Level ${at.provider.maxLevel}.`;
+    const labels = sensitive.map((s) => LABEL[s.type]).join(", ");
+    const allowReason = masker ? `Sent to ${at.provider.name} with ${labels} replaced by placeholders, which were put back in the answer, because it may only receive Level ${at.provider.maxLevel} data.`
+      : at.redact ? `Sent to ${at.provider.name} with ${labels} hidden, because it may only receive Level ${at.provider.maxLevel} data.` : `Level ${at.level} request; ${at.provider.name} may receive up to Level ${at.provider.maxLevel}.`;
 
     // A streamed answer: passed on as it arrives; the receipt is written when it ends.
     if (stream && r.ok && String(r.headers.get("content-type") ?? "").includes("text/event-stream") && r.body) {
@@ -209,7 +225,7 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
       const u = usage ? { prompt: usage.prompt_tokens, completion: usage.completion_tokens, total: usage.total_tokens } : null;
       if (u?.total) db.prepare("UPDATE usage SET tokens = tokens + ? WHERE agent_id = ? AND day = ?").run(Number(u.total) || 0, a.id, today());
       issue({ ...base, decision: at.redact ? "RESTRICT" : "ALLOW", reason: allowReason + (cut ? " The answer was cut off." : ""), responseHash: logging === "none" ? null : fingerprint(answer), usage: u, detail: { streamed: true, ...(tried.length ? { fallbackFrom: tried } : {}) } }, rid);
-      if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rid, seal(JSON.stringify({ prompt: redact(text).slice(0, 50_000), answer: redact(answer).slice(0, 50_000) }), `prompt:${rid}`));
+      if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rid, seal(JSON.stringify({ prompt: hide(text).slice(0, 50_000), answer: hide(answer).slice(0, 50_000) }), `prompt:${rid}`));
       if (!res.writableEnded) { res.write(`: obeyme receipt=${rid}\n\n`); res.end(); }
       return;
     }
@@ -237,18 +253,19 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     }
     providerHealth(at.provider.id, true);
     const answer = kind === "chat" ? (data.choices ?? []).map((c: any) => textOf(c?.message?.content)).join("\n") : "";
+    if (masker) for (const c of data.choices ?? []) if (c?.message && typeof c.message.content === "string") c.message.content = masker.restore(c.message.content);
     const usage = data.usage ? { prompt: data.usage.prompt_tokens, completion: data.usage.completion_tokens, total: data.usage.total_tokens } : null;
     if (usage?.total) db.prepare("UPDATE usage SET tokens = tokens + ? WHERE agent_id = ? AND day = ?").run(Number(usage.total) || 0, a.id, today());
     const rc = issue({ ...base, decision: at.redact ? "RESTRICT" : "ALLOW", reason: allowReason, responseHash: logging === "none" || kind !== "chat" ? null : fingerprint(answer), usage, detail: tried.length ? { fallbackFrom: tried } : undefined });
-    if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rc.id, seal(JSON.stringify({ prompt: redact(text).slice(0, 50_000), answer: redact(answer).slice(0, 50_000) }), `prompt:${rc.id}`));
+    if (logging === "redacted") db.prepare("INSERT INTO prompts (receipt_id, sealed) VALUES (?, ?)").run(rc.id, seal(JSON.stringify({ prompt: hide(text).slice(0, 50_000), answer: hide(answer).slice(0, 50_000) }), `prompt:${rc.id}`));
     if (stream) {
       // The provider answered without streaming: send the whole answer as one event, as OpenAI clients expect.
-      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-ObeyMe-Receipt": rc.id });
+      res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-ObeyMe-Receipt": rc.id, "X-ObeyMe-Level": String(at.level), "X-ObeyMe-Location": encodeURIComponent(route.location), "X-ObeyMe-Provider": encodeURIComponent(at.provider.name), "X-ObeyMe-Redacted": String(at.redact), "X-ObeyMe-Masked": String(!!masker) });
       const choices = (data.choices ?? []).map((c: any, i: number) => ({ index: i, delta: { role: "assistant", content: textOf(c?.message?.content) }, finish_reason: c?.finish_reason ?? "stop" }));
       res.end(`data: ${JSON.stringify({ id: data.id, object: "chat.completion.chunk", model: alias, choices })}\n\ndata: [DONE]\n\n`);
       return;
     }
-    return json(res, 200, { ...data, model: alias, obeyme: { receipt: rc.id, level: at.level, provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], redacted: at.redact, hidden: at.redact ? sensitive : [] } }, { "X-ObeyMe-Receipt": rc.id });
+    return json(res, 200, { ...data, model: alias, obeyme: { receipt: rc.id, level: at.level, provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], redacted: at.redact, masked: !!masker, hidden: at.redact ? sensitive : [] } }, { "X-ObeyMe-Receipt": rc.id });
   }
   const rc = issue({ kind: kindName, decision: "DENY", reason: `Every provider allowed to receive this Level ${p.level} request failed. It was not sent anywhere else.`, policy: "fail-closed", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { tried, refused: p.refused } });
   shield.error("No allowed AI provider answered", where);

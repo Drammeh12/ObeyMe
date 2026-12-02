@@ -38,7 +38,7 @@
   const when = (iso) => { if (!iso) return ""; const d = new Date(iso), s = (Date.now() - d) / 1000; return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : d.toLocaleString(); };
   const lvl = (n) => h("span", { class: `lvl l${n}`, title: LEVELS[n], text: `L${n}` });
   const LEVELS = { 1: "Level 1: open", 2: "Level 2: sensitive", 3: "Level 3: highly sensitive (personal, financial, health)", 4: "Level 4: classified" };
-  const DECISION = { ALLOW: ["green", "Allowed"], RESTRICT: ["blue", "Sent with details hidden"], REQUIRE_APPROVAL: ["amber", "Waiting for a person"], DENY: ["red", "Refused"], RECORD: ["gray", "Recorded"], PENDING: ["gray", "Checking"], ESCALATE: ["amber", "Escalated"] };
+  const DECISION = { ALLOW: ["green", "Allowed"], RESTRICT: ["blue", "Sent with details hidden"], REQUIRE_APPROVAL: ["amber", "Waiting for a person"], DENY: ["red", "Refused"], RECORD: ["gray", "Recorded"], PENDING: ["gray", "Checking"], MASKED: ["blue", "Masked, then restored"], ESCALATE: ["amber", "Escalated"] };
   const decisionPill = (d) => { const [c, t] = DECISION[d] || ["gray", d]; return h("span", { class: `pill ${c}`, text: t }); };
   const STATUS = { active: ["green", "Active"], paused: ["amber", "Paused"], revoked: ["red", "Revoked"], pending: ["amber", "Waiting"], approved: ["blue", "Approved"], executed: ["green", "Done"], rejected: ["red", "Rejected"], failed: ["red", "Failed"], expired: ["gray", "Expired"], denied: ["red", "Refused"] };
   const statusPill = (s) => { const [c, t] = STATUS[s] || ["gray", s]; return h("span", { class: `pill ${c}`, text: t }); };
@@ -413,7 +413,7 @@
       h("div", { class: "two" }, field("Responsible person", select("ownerId", people.map((p) => [p.id, p.name]), ME.id)), field("Department", input("department", { placeholder: "Credit" }))),
       field("What it is for", input("purpose", { placeholder: "Summarises loan applications for officers" })),
       field("Data level", select("level", Object.entries(LEVELS), 1), "The highest level of data this agent works with. Level 3 and 4 never leave Nigeria."),
-      field("If a request contains a BVN, NIN, account or card number", select("sensitive", [["block", "Keep it in Nigeria: use a local model or refuse"], ["redact", "Hide those details, then allow lower-level providers"]], "block")),
+      field("If a request contains a BVN, NIN, account or card number, or a name on your sensitive list", select("sensitive", [["block", "Keep it in Nigeria: use a local model or refuse"], ["mask", "Mask it: send placeholders, then put the real details back in the answer"], ["redact", "Hide those details, then allow lower-level providers"]], "block"), "Masking lets an AI abroad help without ever seeing who the customer is: [CUSTOMER_1] goes out, the real name comes back in the answer."),
       field("Requests per day", input("dailyLimit", { type: "number", min: 1, value: 1000 })),
       h("button", { class: "btn", type: "submit" }, "Register")), async (b) => {
       const r = await api("/api/agents", { method: "POST", body: { ...b, level: Number(b.level), dailyLimit: Number(b.dailyLimit) } });
@@ -441,7 +441,7 @@
     });
     const dr = drawer(h("div", { class: "btns" }, lvl(a.level), statusPill(a.status)), h("h2", { class: "mt", text: a.name }), h("p", { class: "muted", text: a.purpose || "" }),
       h("dl", { class: "kv mt" }, h("dt", { text: "Responsible person" }), h("dd", { text: a.ownerName }), h("dt", { text: "Department" }), h("dd", { text: a.department || "None" }), h("dt", { text: "Data level" }), h("dd", { text: LEVELS[a.level] }),
-        h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "redact" ? "Hidden before going to lower-level providers" : "Kept in Nigeria: local model or refused" }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
+        h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "mask" ? "Masked with placeholders, put back in the answer" : a.sensitive === "redact" ? "Hidden before going to lower-level providers" : "Kept in Nigeria: local model or refused" }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
         h("dt", { text: "Requests per day" }), h("dd", { text: String(a.dailyLimit) }), h("dt", { text: "Last used" }), h("dd", { text: a.lastUsedAt ? when(a.lastUsedAt) : "Never" })),
       h("div", { class: "mt" }, buttons),
       h("div", { class: "card mt" }, h("h2", { text: "What it may do" }), h("p", { class: "sub", text: "Each tool: allowed alone, with approval, or never. For money, set how much it may move alone and with one approver; above that, two people must approve." }),
@@ -712,11 +712,11 @@
         const p = byId[m.providerId];
         if (!p || !p.enabled) continue;
         if (p.maxLevel >= level) return { p };
-        if (a.sensitive === "redact" && detected > a.level && p.maxLevel >= a.level) return { p, hidden: true };
+        if ((a.sensitive === "redact" || a.sensitive === "mask") && detected > a.level && p.maxLevel >= a.level) return { p, hidden: a.sensitive === "mask" ? "masked" : "hidden" };
       }
       return { refused: `refused, because no provider for ${alias} may receive Level ${level} data` };
     };
-    const say = (r) => r.refused || `${r.p.name}, ${WHERE[r.p.location] || r.p.location}${r.hidden ? ", with the details hidden" : ""}`;
+    const say = (r) => r.refused || `${r.p.name}, ${WHERE[r.p.location] || r.p.location}${r.hidden === "masked" ? ", with the details masked and put back" : r.hidden ? ", with the details hidden" : ""}`;
     const routeNote = h("div", { class: "routes", "aria-live": "polite" });
     const drawRoutes = () => {
       const a = mine.find((x) => x.id === CHAT_AGENT);
@@ -724,7 +724,7 @@
       if (a.level >= 3) return routeNote.replaceChildren(h("span", {}, h("b", { text: `Everything ${a.name} sends is Level ${a.level}: ` }), say(routeFor(CHAT_MODEL, a, a.level))));
       routeNote.replaceChildren(
         h("span", {}, h("b", { text: "Everyday questions: " }), say(routeFor(CHAT_MODEL, a, 1))),
-        h("span", {}, h("b", { text: "With customer details (BVN, NIN, card or account): " }), say(routeFor(CHAT_MODEL, a, 3))));
+        h("span", {}, h("b", { text: "With customer details (BVN, NIN, card, account or a listed name): " }), say(routeFor(CHAT_MODEL, a, 3))));
     };
     agentSel.onchange = () => { CHAT_AGENT = agentSel.value; drawRoutes(); };
     modelSel.onchange = () => { CHAT_MODEL = modelSel.value; drawRoutes(); };
@@ -768,12 +768,13 @@
         m.images && m.images.length ? h("div", { class: "msg-files" }, m.images.map((u) => h("img", { class: "thumb", src: u, alt: "Attached picture" }))) : null,
         m.imageCount && !(m.images && m.images.length) ? h("p", { class: "small", text: `${m.imageCount} picture${m.imageCount === 1 ? "" : "s"} attached` }) : null,
         m.text ? h("p", { text: m.text }) : null);
-      const meta = h("div", { class: "msg-meta" }, decisionPill(m.pending ? "PENDING" : m.ok ? (m.redacted ? "RESTRICT" : "ALLOW") : "DENY"), m.level ? lvl(m.level) : null,
+      const meta = h("div", { class: "msg-meta" }, decisionPill(m.pending ? "PENDING" : m.ok ? (m.masked ? "MASKED" : m.redacted ? "RESTRICT" : "ALLOW") : "DENY"), m.level ? lvl(m.level) : null,
         h("span", { class: "small muted", text: m.pending ? "" : m.ok ? [m.provider ? `Answered by ${m.provider}` : "", m.location].filter(Boolean).join(", ") : (m.code || "") }));
       const copy = m.ok && !m.pending ? h("button", { class: "linklike", type: "button", onclick: async () => { try { await navigator.clipboard.writeText(m.text); toast("Copied."); } catch { toast("Could not copy.", true); } } }, "Copy") : null;
       return h("div", { class: `msg ai${m.ok ? "" : " no"}` }, meta,
         m.pending && !m.text ? h("div", { class: "typing", "aria-label": "Waiting for the answer" }, h("i"), h("i"), h("i")) : m.ok ? md(m.text) : h("p", { text: m.text }),
-        m.redacted ? h("p", { class: "small muted", text: "ObeyMe hid some details before sending this." }) : null,
+        m.masked ? h("p", { class: "small muted", text: "ObeyMe sent placeholders instead of the real details, and put the real details back in this answer. The AI never saw them." })
+          : m.redacted ? h("p", { class: "small muted", text: "ObeyMe hid some details before sending this." }) : null,
         h("div", { class: "msg-actions" }, copy, m.receipt ? h("button", { class: "linklike", type: "button", onclick: () => openReceipt(m.receipt) }, "Signed receipt") : null));
     }
     function draw() {
@@ -814,7 +815,7 @@
           body: JSON.stringify({ agentId: CHAT_AGENT, model: CHAT_MODEL, stream: true, messages: [...history.slice(-30), { role: "user", content }] }) });
         const rid = r.headers.get("x-obeyme-receipt");
         if (r.ok && String(r.headers.get("content-type")).includes("event-stream")) {
-          aiMsg.level = Number(r.headers.get("x-obeyme-level")) || null; aiMsg.location = decodeURIComponent(r.headers.get("x-obeyme-location") || ""); aiMsg.provider = decodeURIComponent(r.headers.get("x-obeyme-provider") || ""); aiMsg.redacted = r.headers.get("x-obeyme-redacted") === "true"; aiMsg.receipt = rid;
+          aiMsg.level = Number(r.headers.get("x-obeyme-level")) || null; aiMsg.location = decodeURIComponent(r.headers.get("x-obeyme-location") || ""); aiMsg.provider = decodeURIComponent(r.headers.get("x-obeyme-provider") || ""); aiMsg.redacted = r.headers.get("x-obeyme-redacted") === "true"; aiMsg.masked = r.headers.get("x-obeyme-masked") === "true"; aiMsg.receipt = rid;
           const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", last = 0;
           for (;;) {
             const { value, done } = await reader.read(); if (done) break;
@@ -830,7 +831,7 @@
           if (!aiMsg.text) aiMsg.text = "(No answer came back.)";
         } else {
           let j = null; try { j = await r.json(); } catch { /* none */ }
-          if (r.ok) { const o = j.obeyme || {}; Object.assign(aiMsg, { pending: false, text: j.choices?.[0]?.message?.content ?? "", level: o.level, location: o.location, provider: o.provider, redacted: o.redacted, receipt: o.receipt || rid }); }
+          if (r.ok) { const o = j.obeyme || {}; Object.assign(aiMsg, { pending: false, text: j.choices?.[0]?.message?.content ?? "", level: o.level, location: o.location, provider: o.provider, redacted: o.redacted, masked: o.masked, receipt: o.receipt || rid }); }
           else {
             Object.assign(aiMsg, { pending: false, ok: false, text: (j && (j.error?.message || j.error)) || `Refused (${r.status}).`, code: j?.error?.code || j?.code, level: j?.error?.level, receipt: rid });
             // A refused message is not kept: only a note that it was refused.
@@ -958,6 +959,8 @@
   async function settingsView() {
     const s = await api("/api/settings");
     const logging = select("logging", [["hash", "Fingerprints only (recommended)"], ["redacted", "A sealed copy with personal details hidden"], ["none", "Nothing"]], s.logging);
+    const words = h("textarea", { class: "i plain", rows: 6, name: "words", placeholder: "customer: Ade Stores\ncompany: Kola Bank\nproject: Project Eko\nperson: Chidi Okafor" },
+      (s.sensitiveWords || []).map((w) => `${w.tag}: ${w.term}`).join("\n"));
     const unreadable = select("unreadable", [["level3", "Treat them as Level 3 (safest, recommended)"], ["agent", "Treat them at the agent's own level"]], s.unreadable || "level3");
     const deleg = select("delegation", [["1", "Agents may pass on narrower authority"], ["0", "Off"]], s.delegation ? "1" : "0");
     const members = CAN.members ? await api("/api/members") : null;
@@ -983,9 +986,11 @@
     }
     const ssoCard = CAN.members ? await companySignInCard() : null;
     shell(h("div", {},
-      CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts, files and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
+      CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Data protection and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
+        field("Sensitive names", words, "One per line, with what it is: customer, company, project, person. ObeyMe treats these as sensitive (Level 2) and never lets them reach an AI abroad as they are. Agents set to mask send [CUSTOMER_1] instead, and put the real name back in the answer. The list is sealed."),
         field("Pictures and scanned files", unreadable, "ObeyMe cannot check these for a BVN, NIN or account number. As Level 3 they never leave Nigeria. At the agent's level, a Level 1 agent may send them abroad: choose this only for agents that never see customer data."),
-        h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1", unreadable: unreadable.value } }); toast("Saved."); } }, "Save")))) : null,
+        h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1", unreadable: unreadable.value,
+          sensitiveWords: words.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^([A-Za-z]{2,20})\s*:\s*(.+)$/.exec(l); return m ? { tag: m[1], term: m[2].trim() } : { tag: "name", term: l }; }) } }); toast("Saved."); } }, "Save")))) : null,
       members && members.requests.length ? h("div", { class: "card attention" }, h("h2", { text: "Waiting to join" }), h("p", { class: "sub", text: "These people used a company key to ask to join. Accepted people start as viewers; change their role below." }),
         h("div", { class: "rows" }, members.requests.map((q) => h("div", { class: "row" },
           h("div", { class: "grow" }, h("div", { class: "t", text: q.name }), h("div", { class: "m", text: `${q.email}, asked ${when(q.at)}, with the key ending ${q.keyEnds}` })),

@@ -58,3 +58,13 @@ test("routing by data level never picks a provider that may not receive the data
   assert.equal(plan({ ...agent, level: 3, sensitive: "redact" }, "chat", 3, ms, ps).attempts.length, 1, "hiding identifiers never lowers the agent's own level");
   assert.equal(plan(agent, "chat", 3, ms.slice(0, 1), ps).attempts.length, 0);
 });
+
+test("masking: placeholders out, real values back", async () => {
+  const { Masker, scanWith } = await import("../src/detect.ts");
+  const m = new Masker([{ term: "Ade Stores", tag: "customer" }, { term: "Ade", tag: "person" }]);
+  const out = m.mask("Ade Stores (account 0123456789) and ADE STORES again; Ade alone; BVN 22123456789.");
+  assert.equal(out, "[CUSTOMER_1] (account [ACCOUNT_1]) and [CUSTOMER_1] again; [PERSON_1] alone; BVN [BVN_1].");
+  assert.equal(m.restore("Dear CUSTOMER_1, [PERSON_1] and [BVN_1]; COVID_19 stays."), "Dear Ade Stores, Ade and 22123456789; COVID_19 stays.");
+  assert.equal(scanWith("Adeola and Ade Storesmith", [{ term: "Ade Stores", tag: "customer" }]).length, 0, "only whole words");
+  assert.equal(scanWith("Adeola came", [{ term: "Ade", tag: "person" }]).length, 0, "not inside a longer word");
+});

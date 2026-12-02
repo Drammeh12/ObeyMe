@@ -178,6 +178,9 @@ const MIGRATIONS: string[] = [
 
   // 8: sessions end after a while without activity.
   `ALTER TABLE sessions ADD COLUMN last_seen_at TEXT;`,
+
+  // 9: agents that mask details with placeholders and put them back in the answer (sensitive = 'redact' with restore = 1).
+  `ALTER TABLE agents ADD COLUMN restore INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function migrate(d: DatabaseSync): void {

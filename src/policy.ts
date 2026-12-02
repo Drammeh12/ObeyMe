@@ -35,7 +35,7 @@ export function plan(a: Agent, alias: string, detected: number, ms: Model[], ps:
     const p = byId.get(m.providerId);
     if (!p || !p.enabled) continue;
     if (p.maxLevel >= level) attempts.push({ model: m, provider: p, redact: false, level });
-    else if (a.sensitive === "redact" && detected > a.level && p.maxLevel >= a.level) attempts.push({ model: m, provider: p, redact: true, level: a.level });
+    else if ((a.sensitive === "redact" || a.sensitive === "mask") && detected > a.level && p.maxLevel >= a.level) attempts.push({ model: m, provider: p, redact: true, level: a.level });
     else refused.push({ provider: p.name, why: `${p.name} may receive data up to Level ${p.maxLevel}; this request is Level ${level}.` });
   }
   return { attempts, refused, level, detected };

@@ -17,11 +17,12 @@
  */
 
 // "attachment" is a picture, file or sound inside a message: ObeyMe cannot read it, so it is treated as sensitive.
-export type Kind = "bvn" | "nin" | "phone" | "account" | "card" | "email" | "attachment";
-export const LABEL: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "phone number", account: "bank account number", card: "card number", email: "email address", attachment: "picture or file ObeyMe cannot read" };
-const RAISES: Record<Kind, number> = { bvn: 3, nin: 3, card: 3, account: 3, phone: 2, email: 2, attachment: 3 };
+// "word" is a name the organisation listed as sensitive (a customer, a company, a project).
+export type Kind = "bvn" | "nin" | "phone" | "account" | "card" | "email" | "attachment" | "word";
+export const LABEL: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "phone number", account: "bank account number", card: "card number", email: "email address", attachment: "picture or file ObeyMe cannot read", word: "name on your sensitive list" };
+const RAISES: Record<Kind, number> = { bvn: 3, nin: 3, card: 3, account: 3, phone: 2, email: 2, attachment: 3, word: 2 };
 
-interface Hit { kind: Kind; start: number; end: number }
+interface Hit { kind: Kind; start: number; end: number; tag?: string }
 
 function luhn(digits: string): boolean {
   let sum = 0, alt = false;
@@ -78,4 +79,65 @@ export function redact(text: string, hits = scan(text)): string {
   let out = "", at = 0;
   for (const h of hits) { out += text.slice(at, h.start) + `[${LABEL[h.kind]} hidden]`; at = h.end; }
   return out + text.slice(at);
+}
+
+// ---------- the organisation's own sensitive names, and masking ----------
+/** A name the organisation lists as sensitive, with what it is (customer, company, project...). */
+export interface Word { term: string; tag: string }
+
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The identifiers, plus every listed name (whole words, any case). Longer names first, so "Ade Stores Ltd" wins over "Ade". */
+export function scanWith(text: string, words: Word[] = []): Hit[] {
+  const hits = scan(text);
+  for (const w of [...words].sort((a, b) => b.term.length - a.term.length)) {
+    if (w.term.length < 2) continue;
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(w.term)}(?![\\p{L}\\p{N}])`, "giu");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) {
+      const start = m.index, end = start + m[0].length;
+      if (!hits.some((h) => start < h.end && end > h.start)) hits.push({ kind: "word", start, end, tag: w.tag });
+    }
+  }
+  return hits.sort((a, b) => a.start - b.start);
+}
+
+const TOKEN: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "PHONE", account: "ACCOUNT", card: "CARD", email: "EMAIL", attachment: "FILE", word: "NAME" };
+
+/**
+ * Masking: each identifier or listed name becomes a placeholder such as [CUSTOMER_1] or [ACCOUNT_2].
+ * The same value always gets the same placeholder, across every message in the request, so the AI can
+ * still reason about it. The real values stay in the map, in memory, for this request only.
+ */
+export class Masker {
+  private byValue = new Map<string, string>();
+  private byToken = new Map<string, string>();
+  private counts = new Map<string, number>();
+  private words: Word[];
+  constructor(words: Word[] = []) { this.words = words; }
+  mask(text: string): string {
+    const hits = scanWith(text, this.words);
+    let out = "", at = 0;
+    for (const h of hits) {
+      const value = text.slice(h.start, h.end);
+      const key = `${h.kind}:${h.tag ?? ""}:${value.toLowerCase().replace(/[\s-]/g, "")}`;
+      let token = this.byValue.get(key);
+      if (!token) {
+        const base = h.kind === "word" ? (h.tag || "NAME").toUpperCase().replace(/[^A-Z]/g, "") || "NAME" : TOKEN[h.kind];
+        const n = (this.counts.get(base) ?? 0) + 1;
+        this.counts.set(base, n);
+        token = `[${base}_${n}]`;
+        this.byValue.set(key, token);
+        this.byToken.set(token.slice(1, -1), value);
+      }
+      out += text.slice(at, h.start) + token;
+      at = h.end;
+    }
+    return out + text.slice(at);
+  }
+  /** Puts the real values back, whether or not the AI kept the square brackets. */
+  restore(text: string): string {
+    if (!this.byToken.size) return text;
+    return text.replace(/\[?\b([A-Z]{2,12}_\d{1,4})\b\]?/g, (whole, token) => this.byToken.get(token) ?? whole);
+  }
+  get size() { return this.byToken.size; }
 }
