@@ -17,6 +17,7 @@ import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
+import { chatAs } from "./gateway.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -328,8 +329,26 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       }
     }
 
+    // ---------- Ask AI: a signed-in person asks through one of the agents ----------
+    if (path === "/api/ask" && method === "POST") {
+      const b = await readJson(req, 1024 * 1024);
+      const a = agentOr404(String(b.agentId ?? ""));
+      // Only the person responsible for an agent, or an administrator, may speak through it.
+      if (a.ownerId !== w.user.id && !auth.can(w.user.role, "manage")) throw new HttpError(403, `Only ${a.ownerName} or an administrator may use ${a.name}.`, "forbidden");
+      const messages = Array.isArray(b.messages) ? b.messages.slice(-40).map((m: any) => ({ role: m?.role === "assistant" ? "assistant" : "user", content: clean(m?.content, 20_000) })) : [];
+      if (!messages.length || !messages[messages.length - 1].content) throw new HttpError(400, "Type a message.", "empty");
+      await chatAs(req, res, a, { model: clean(b.model, 60), messages }, w.user.name);
+      return true;
+    }
+
     // ---------- tools ----------
     if (path === "/api/tools" && method === "GET") return json(res, 200, { tools: reg.tools() }), true;
+    if (path === "/api/tools/practice" && method === "POST") {
+      need(w, "manage");
+      const t = reg.createPracticeTool();
+      record(w, "admin.tool-added", `Added the practice payment tool ${t.name} (it never moves money).`, { tool: t.id });
+      return json(res, 201, { tool: t }), true;
+    }
     if (path === "/api/tools" && method === "POST") {
       need(w, "manage");
       const tb = await readJson(req);

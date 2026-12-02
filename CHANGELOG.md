@@ -2,6 +2,13 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.9.2, 2 December 2026
+- Pictures, files and sound inside a message cannot be checked for a BVN, NIN, card or account number, so ObeyMe now treats them as Level 3: they never go to a provider that may not receive Level 3 data. An agent set to hide identifiers sends the text with the picture or file removed instead.
+- Ask AI: a chat page for staff. Each person asks through an agent they are responsible for (administrators through any agent), with the same data levels, routing and receipts as the API, and their own name on the receipt. The conversation is not saved; a refused message is never sent again with later ones.
+- The practice payment tool: one button on the Tools page adds practice.transfer, which goes through the same permissions and approvals as a real payment tool but never moves money or calls anything outside ObeyMe. The API page can now ask for an action as an agent would.
+- The network check now also finds Groq, OpenRouter, Together AI, Fireworks AI, Cohere, Replicate, DeepInfra and Qwen.
+- Calmer text and spacing on laptops, deeper blue throughout, and a side menu that scrolls on short screens.
+
 ## 0.9.1, 29 November 2026
 - Three wrong passwords or codes for one email lock its sign-in for 15 minutes, and the screen shows the way back in: a password reset with the authenticator and a recovery code, or a reset link from an owner or admin. A reset lifts the lock. Unknown emails lock the same way, so a lock reveals nothing.
 - Sessions end after 30 minutes without activity (and after 12 hours at most); the sign-in page then says why.

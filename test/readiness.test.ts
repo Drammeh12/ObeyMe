@@ -34,11 +34,14 @@ test("readiness: findings with fixes and rules, and AI found in a log that is no
     "1732700001.456 10.0.0.15 TCP_TUNNEL/200 CONNECT api.openai.com:443",
     "1732700002.789 10.0.0.22 TCP_TUNNEL/200 CONNECT claude.ai:443",
     "Nov 27 10:00:01 dnsmasq[1]: query[A] gemini.google.com from 10.0.0.31",
+    "Nov 27 10:00:02 dnsmasq[1]: query[A] api.groq.com from 10.0.0.31",
+    "Nov 27 10:00:03 dnsmasq[1]: query[A] openrouter.ai from 10.0.0.33",
     "1732700003.000 10.0.0.40 TCP_TUNNEL/200 CONNECT www.cbn.gov.ng:443",
   ].join("\n");
   rep = (await owner.call("/api/readiness/scan", "POST", { log })).data;
-  assert.equal(rep.scan.lines, 5);
-  assert.equal(rep.scan.matched, 4);
+  assert.equal(rep.scan.lines, 7);
+  assert.equal(rep.scan.matched, 6);
+  assert.ok(rep.scan.services.some((s: any) => s.service === "Groq") && rep.scan.services.some((s: any) => s.service === "OpenRouter"));
   const openai = rep.scan.services.find((s: any) => s.service === "OpenAI and ChatGPT");
   assert.deepEqual([openai.requests, openai.sources, openai.top[0].source], [2, 1, "10.0.0.15"]);
   assert.equal(rep.findings[0].id, "shadow-ai");

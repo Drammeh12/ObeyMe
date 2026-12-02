@@ -16,9 +16,10 @@
  * an administrator gives each agent is the main control.
  */
 
-export type Kind = "bvn" | "nin" | "phone" | "account" | "card" | "email";
-export const LABEL: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "phone number", account: "bank account number", card: "card number", email: "email address" };
-const RAISES: Record<Kind, number> = { bvn: 3, nin: 3, card: 3, account: 3, phone: 2, email: 2 };
+// "attachment" is a picture, file or sound inside a message: ObeyMe cannot read it, so it is treated as sensitive.
+export type Kind = "bvn" | "nin" | "phone" | "account" | "card" | "email" | "attachment";
+export const LABEL: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "phone number", account: "bank account number", card: "card number", email: "email address", attachment: "picture or file ObeyMe cannot read" };
+const RAISES: Record<Kind, number> = { bvn: 3, nin: 3, card: 3, account: 3, phone: 2, email: 2, attachment: 3 };
 
 interface Hit { kind: Kind; start: number; end: number }
 

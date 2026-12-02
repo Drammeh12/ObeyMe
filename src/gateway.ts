@@ -46,6 +46,12 @@ function authenticate(req: IncomingMessage, res: ServerResponse): Agent | null {
   const key = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim();
   const a = agentByKey(key);
   if (!a) { strike(ip); shield.keyRefused(ip); fail(res, 401, "Unknown or revoked agent key.", "invalid_api_key"); return null; }
+  return admit(a, res);
+}
+
+/** The checks every request from a known agent passes, whether it came with the agent's key or from a person using the agent in Ask AI. */
+function admit(a: Agent, res: ServerResponse): Agent | null {
+  if (a.status === "revoked") { fail(res, 403, `${a.name} has been revoked.`, "agent_revoked"); return null; }
   if (a.status === "paused") { fail(res, 403, `${a.name} is paused. Ask ${a.ownerName} or an administrator to resume it.`, "agent_paused"); return null; }
   const k = killed();
   if (k.on) { fail(res, 423, "AI activity is stopped for this organisation (kill switch). Nothing was sent anywhere.", "kill_switch"); return null; }
@@ -69,7 +75,7 @@ function textOf(content: unknown): string {
 function redactMessages(messages: any[]): any[] {
   return messages.map((m) => {
     if (typeof m.content === "string") return { ...m, content: redact(m.content) };
-    if (Array.isArray(m.content)) return { ...m, content: m.content.map((p: any) => (p && p.type === "text" ? { ...p, text: redact(String(p.text ?? "")) } : p)) };
+    if (Array.isArray(m.content)) return { ...m, content: m.content.map((p: any) => (p && p.type === "text" ? { ...p, text: redact(String(p.text ?? "")) } : { type: "text", text: "[picture or file removed]" })) };
     return m;
   });
 }
@@ -90,8 +96,8 @@ const redactInput = (input: unknown) => (typeof input === "string" ? redact(inpu
  * One path for chat, streamed chat and embeddings: the same checks, routing,
  * fallback and receipt for all of them.
  */
-async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind: Kind): Promise<void> {
-  const body = await readJson(req, 4 * 1024 * 1024);
+async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind: Kind, opts: { body?: any; person?: string } = {}): Promise<void> {
+  const body = opts.body ?? await readJson(req, 4 * 1024 * 1024);
   const where = ENDPOINT[kind];
   const alias = String(body.model ?? "").slice(0, 60);
   if (!alias) return fail(res, 400, "Say which model to use (GET /v1/models lists them).", "model_required");
@@ -108,7 +114,7 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     text = t;
   }
   const agentRef = { id: a.id, name: a.name, owner: a.ownerName, department: a.department };
-  const authority = [a.ownerName, a.name];
+  const authority = [opts.person ?? a.ownerName, a.name];
   const kindName = kind === "chat" ? "ai.request" : "ai.embeddings";
   if (!allowedModel(a, alias)) {
     const r = issue({ kind: kindName, decision: "DENY", reason: `${a.name} may not use ${alias}.`, policy: "model-allowlist", agent: agentRef, authority, level: { declared: a.level } });
@@ -116,8 +122,12 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
     return fail(res, 403, `${a.name} is not allowed to use ${alias}.`, "model_not_allowed", {}, r.id);
   }
   const hits = scan(text);
-  const detected = levelOf(hits);
+  let detected = levelOf(hits);
   const sensitive = summarise(hits);
+  // Pictures, files and sound cannot be checked for identifiers, so they count as Level 3:
+  // if ObeyMe cannot check it, it does not leave for a place that may not receive Level 3 data.
+  const unreadable = kind === "chat" ? unreadableParts(body.messages) : 0;
+  if (unreadable) { detected = Math.max(detected, 3); sensitive.push({ type: "attachment", count: unreadable }); }
   const logging = setting<"none" | "hash" | "redacted">("logging", "hash");
   const promptHash = logging === "none" ? null : fingerprint(text);
   const p = plan(a, alias, detected, models(), providers());
@@ -243,6 +253,25 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
   const rc = issue({ kind: kindName, decision: "DENY", reason: `Every provider allowed to receive this Level ${p.level} request failed. It was not sent anywhere else.`, policy: "fail-closed", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, promptHash, detail: { tried, refused: p.refused } });
   shield.error("No allowed AI provider answered", where);
   return fail(res, 503, "No allowed provider is available right now. The request was not sent to any other provider.", "allowed_route_unavailable", { tried }, rc.id);
+}
+
+/** Pictures, files and sound inside chat messages. */
+function unreadableParts(messages: any[]): number {
+  let n = 0;
+  for (const m of messages) if (Array.isArray(m?.content)) for (const p of m.content) if (p && p.type !== "text") n++;
+  return n;
+}
+
+/** A signed-in person asking through one of the organisation's agents (the Ask AI page). Same checks, routing and receipt as the API. */
+export async function chatAs(req: IncomingMessage, res: ServerResponse, a: Agent, body: any, person: string): Promise<void> {
+  try {
+    if (!admit(a, res)) return;
+    await routed(req, res, a, "chat", { body: { ...body, stream: false }, person });
+  } catch (e) {
+    if (e instanceof HttpError) return fail(res, e.status, e.message, e.code);
+    console.error("ask:", e);
+    fail(res, 500, "Something went wrong inside ObeyMe. Nothing was sent.", "internal");
+  }
 }
 
 export async function gateway(req: IncomingMessage, res: ServerResponse, path: string, method: string): Promise<boolean> {

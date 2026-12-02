@@ -79,6 +79,30 @@ test("ObeyMe end to end", async () => {
   assert.ok(!sent.includes("22123456789") && !sent.includes("08031234567") && sent.includes("[BVN hidden]"), "the redacting agent sends a copy with identifiers hidden");
   assert.equal(r.data.obeyme.redacted, true);
 
+  // pictures and files cannot be checked, so they count as Level 3 and never go abroad
+  const pic = [{ role: "user", content: [{ type: "text", text: "Read this statement" }, { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] }];
+  const before3 = foreign.received.length;
+  r = await A("/v1/chat/completions", "POST", { model: "foreign-only", messages: pic });
+  assert.equal(r.status, 403);
+  assert.match(r.data.error.message, /picture or file/);
+  assert.equal(foreign.received.length, before3, "a picture is not sent abroad");
+  r = await A("/v1/chat/completions", "POST", { model: "assistant", messages: pic });
+  assert.match(r.data.choices[0].message.content, /^Local answered/, "a picture may go to the local model");
+  r = await H("/v1/chat/completions", "POST", { model: "foreign-only", messages: pic });
+  assert.equal(r.status, 200);
+  const sentPic = JSON.stringify(foreign.received.at(-1).body);
+  assert.ok(!sentPic.includes("base64") && sentPic.includes("[picture or file removed]"), "the hiding agent removes the picture before sending abroad");
+
+  // Ask AI: a signed-in person asks through an agent they are responsible for, with the same rules and a receipt naming them
+  r = await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: [{ role: "user", content: "What is a savings account?" }] });
+  assert.equal(r.status, 200);
+  assert.match(r.data.choices[0].message.content, /^Foreign answered/);
+  const askReceipt = (await owner.call(`/api/receipts/${r.data.obeyme.receipt}`)).data.receipt.body;
+  assert.equal(askReceipt.authority[0], "Amaka Obi");
+  r = await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: [{ role: "user", content: "BVN 22123456789 please" }] });
+  assert.equal(r.status, 403);
+  assert.equal(r.data.error.code, "no_allowed_route");
+
   // fail closed: the only allowed provider is down, so the request fails instead of going abroad
   local.mode = "down";
   const before2 = foreign.received.length;
@@ -132,6 +156,21 @@ test("ObeyMe end to end", async () => {
   const [ts, sig] = [call1.headers["x-obeyme-timestamp"], String(call1.headers["x-obeyme-signature"]).replace("sha256=", "")];
   assert.equal(sig, createHmac("sha256", pay.secret).update(`${ts}.${call1.raw}`).digest("hex"), "the tool can check the call came from ObeyMe");
   assert.equal(call1.body.agent.name, "Loan Assistant");
+
+  // the practice payment tool: same approvals, never calls anything outside, never moves money
+  const callsPractice = tools.calls.length;
+  const practice = (await owner.call("/api/tools/practice", "POST", {})).data.tool;
+  assert.equal(practice.name, "practice.transfer");
+  assert.equal((await owner.call("/api/tools/practice", "POST", {})).data.tool.id, practice.id, "added once");
+  await owner.call(`/api/agents/${loan.agent.id}/grants`, "PUT", { toolId: practice.id, mode: "allow", autoLimit: 50000, oneLimit: 1000000 });
+  r = await act(A, "practice.transfer", 25000);
+  assert.equal(r.data.status, "executed");
+  r = await act(A, "practice.transfer", 200000);
+  assert.equal((r.status), 202);
+  assert.equal(r.data.needed, 1);
+  r = await act(A, "practice.transfer", 3000000);
+  assert.equal(r.data.needed, 2);
+  assert.equal(tools.calls.length, callsPractice, "the practice tool calls nothing outside ObeyMe");
 
   assert.equal((await act(A, "payments.transfer")).status, 403, "money needs an amount");
   assert.equal((await act(D, "payments.transfer", 10)).status, 403, "no grant, no action");

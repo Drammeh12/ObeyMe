@@ -299,7 +299,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["ask", "Ask AI"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
@@ -512,7 +512,10 @@
     shell(d.tools.length ? h("div", { class: "rows" }, d.tools.map((t) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: t.name }), h("div", { class: "m", text: `${t.description || ""}${t.description ? " · " : ""}${t.url}` })), t.money ? h("span", { class: "pill amber", text: "Moves money" }) : null,
       CAN.manage ? h("button", { class: "btn danger small", type: "button", onclick: async () => { if (!confirm(`Remove ${t.name}? No agent can use it any more.`)) return; await api(`/api/tools/${t.id}`, { method: "DELETE" }); render(); } }, "Remove") : null)))
       : h("div", { class: "empty" }, h("b", { text: "No tools yet." }), "A tool is something an agent can ask to do: send an email, update a record, start a transfer. ObeyMe calls it for the agent, only when allowed."),
-    "Tools", "Actions agents may ask for. ObeyMe calls the tool itself, signed with the tool's secret, so agents never hold the real credentials.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: newTool }, "Add a tool") : null);
+    "Tools", "Actions agents may ask for. ObeyMe calls the tool itself, signed with the tool's secret, so agents never hold the real credentials.", CAN.manage ? h("div", { class: "btns" },
+      d.tools.some((t) => t.name === "practice.transfer") ? null : h("button", { class: "btn ghost", type: "button", onclick: async () => {
+        try { await api("/api/tools/practice", { method: "POST", body: {} }); toast("Practice payment tool added. Now give it to an agent."); render(); } catch (e) { toast(e.message, true); } } }, "Add the practice payment tool"),
+      h("button", { class: "btn", type: "button", onclick: newTool }, "Add a tool")) : null);
   }
   function newTool() {
     const f = submitter(h("form", { class: "f" }, field("Name", input("name", { required: true, placeholder: "payments.transfer" }), "Lower case, like send_email or payments.transfer. Agents use this name."), field("What it does", input("description", { placeholder: "Starts a bank transfer" })),
@@ -597,9 +600,102 @@
     body.append(list[0][1]());
     return h("div", {}, bar, body);
   }
+  // Ask for an action as an agent would: done, held for approval, or refused.
+  function actionTester(tools) {
+    const out = h("div", { class: "mt", "aria-live": "polite" });
+    if (!tools.length) return h("div", { class: "card" }, h("h2", { text: "Try an action" }), h("p", { class: "sub" }, "No tools yet. On the Tools page, add the practice payment tool to try approvals safely."));
+    const keyIn = input("key", { type: "password", placeholder: "om_agent_...", autocomplete: "off", required: true });
+    const f = submitter(h("form", { class: "f" },
+      field("Agent key", keyIn, "The key of the agent asking. Used for this test only and never saved."),
+      h("div", { class: "two" }, field("Tool", select("tool", tools.map((t) => [t.name, t.name]), tools.find((t) => t.name === "practice.transfer") ? "practice.transfer" : tools[0].name)),
+        field("Amount in naira", input("amount", { type: "number", min: 0, step: "1", value: "25000" }), "Only for tools that move money.")),
+      field("Pay to", input("to", { placeholder: "Account 0123456789, Ade Stores" })),
+      h("div", { class: "btns" }, h("button", { class: "btn", type: "submit" }, "Ask to do it"))), async (b) => {
+      out.replaceChildren(h("p", { class: "muted", text: "Asking ObeyMe..." }));
+      const t = tools.find((x) => x.name === b.tool);
+      const r = await fetch("/v1/actions", { method: "POST", credentials: "omit", headers: { authorization: `Bearer ${keyIn.value.trim()}`, "content-type": "application/json" },
+        body: JSON.stringify({ tool: b.tool, amount: t && t.money ? Number(b.amount) : undefined, input: { to: b.to || null } }) });
+      let j = null; try { j = await r.json(); } catch { /* none */ }
+      const rid = r.headers.get("x-obeyme-receipt");
+      const receiptBtn = rid ? h("button", { class: "btn ghost small", type: "button", onclick: () => openReceipt(rid) }, "Open its receipt") : null;
+      if (!r.ok) return out.replaceChildren(h("div", { class: "card finding high" }, h("div", { class: "btns" }, decisionPill("DENY"), h("b", { text: j?.error?.code || `Error ${r.status}` })), h("p", { class: "mt", text: j?.error?.message || "Refused." }), receiptBtn));
+      if (r.status === 202 || j.status === "pending") return out.replaceChildren(h("div", { class: "card finding medium" }, h("div", { class: "btns" }, h("span", { class: "pill amber", text: "Waiting for approval" }), h("b", { text: `${j.needed} ${j.needed === 1 ? "person" : "people"} must approve` })),
+        h("p", { class: "mt", text: j.why || "A person must approve this." }), h("p", { class: "small muted", text: `Someone other than ${j.owner || "the agent's responsible person"} approves it on the Approvals page. Nothing happens until then.` }), h("div", { class: "btns" }, h("a", { class: "btn small", href: "#approvals" }, "Open Approvals"), receiptBtn)));
+      out.replaceChildren(h("div", { class: "card finding good" }, h("div", { class: "btns" }, decisionPill("ALLOW"), h("b", { text: j.status === "executed" ? "Done" : j.status })),
+        h("p", { class: "mt", text: j.tool === "practice.transfer" ? `Within this agent's own limit, so it ran without waiting. Practice only: no money moved.` : "Allowed and carried out." }), receiptBtn));
+    });
+    return h("div", { class: "card" }, h("h2", { text: "Try an action" }), h("p", { class: "sub", text: "Ask to do something as an agent would. ObeyMe decides from that agent's permissions: done alone, held for one or two people to approve, or refused." }), f, out);
+  }
+
+  // ---------- Ask AI ----------
+  // A chat for staff, through one of the organisation's agents. Every message is checked and gets a receipt.
+  // The conversation lives only in this page; ObeyMe does not save it.
+  let CHAT = [], CHAT_AGENT = null, CHAT_MODEL = null;
+  async function askView() {
+    const [ag, pv] = await Promise.all([api("/api/agents"), api("/api/providers")]);
+    const mine = ag.agents.filter((a) => a.status !== "revoked" && (CAN.manage || a.ownerId === ME.id));
+    const byId = Object.fromEntries(pv.providers.map((p) => [p.id, p]));
+    const aliases = [...new Set(pv.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))];
+    if (!mine.length || !aliases.length) {
+      return shell(h("div", { class: "empty" }, h("b", { text: !aliases.length ? "No AI model yet." : "No agent you can use yet." }),
+        !aliases.length ? (CAN.manage ? h("a", { href: "#providers", text: "Add an AI provider and a model" }) : "Ask an administrator to add an AI provider.")
+          : (CAN.manage ? h("a", { href: "#agents", text: "Register an agent first" }) : "Ask an administrator to make you responsible for an agent.")), "Ask AI", "Chat with your organisation's AI. Every message is checked against your data levels before it goes anywhere.");
+    }
+    if (!mine.some((a) => a.id === CHAT_AGENT)) CHAT_AGENT = mine[0].id;
+    if (!aliases.includes(CHAT_MODEL)) CHAT_MODEL = aliases[0];
+    const agentSel = select("agent", mine.map((a) => [a.id, `${a.name} (Level ${a.level})`]), CHAT_AGENT);
+    const modelSel = select("model", aliases.map((x) => [x, x]), CHAT_MODEL);
+    agentSel.onchange = () => { CHAT_AGENT = agentSel.value; };
+    modelSel.onchange = () => { CHAT_MODEL = modelSel.value; };
+    const log = h("div", { class: "chatlog", "aria-live": "polite" });
+    const box = h("textarea", { class: "i plain", rows: 2, placeholder: "Ask anything. Try one with a BVN to see ObeyMe step in.", "aria-label": "Your message" });
+    const sendBtn = h("button", { class: "btn", type: "submit" }, "Send");
+    const draw = () => {
+      log.replaceChildren(...(CHAT.length ? CHAT.map((m) => m.role === "user"
+        ? h("div", { class: "msg me" }, h("p", { text: m.content }))
+        : h("div", { class: `msg ai${m.ok ? "" : " no"}` },
+          h("div", { class: "btns" }, decisionPill(m.ok ? (m.redacted ? "RESTRICT" : "ALLOW") : "DENY"), m.level ? lvl(m.level) : null,
+            h("span", { class: "small muted", text: m.ok ? `${m.provider || ""}${m.location ? `, ${m.location}` : ""}` : (m.code || "") })),
+          h("p", { class: "answer", text: m.content }),
+          m.hidden && m.hidden.length ? h("p", { class: "small muted", text: `Hidden before sending: ${m.hidden.map((x) => x.type.toUpperCase()).join(", ")}.` }) : null,
+          m.receipt ? h("button", { class: "linklike", type: "button", onclick: () => openReceipt(m.receipt) }, "Signed receipt") : null))
+        : [h("div", { class: "empty" }, h("b", { text: "Ask your first question." }), "Normal questions go to the AI. Anything with a BVN, NIN, card or account number is held to your data rules, and you will see why.")]));
+      log.scrollTop = log.scrollHeight;
+    };
+    const form = h("form", { class: "chatbar" }, box, sendBtn);
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = box.value.trim();
+      if (!text) return;
+      // Only turns that were allowed are sent again as context, so a refused message never travels with later ones.
+      const history = [];
+      for (let i = 0; i < CHAT.length; i += 2) if (CHAT[i + 1] && CHAT[i + 1].ok) history.push({ role: "user", content: CHAT[i].content }, { role: "assistant", content: CHAT[i + 1].content });
+      CHAT.push({ role: "user", content: text });
+      box.value = ""; sendBtn.disabled = true;
+      CHAT.push({ role: "assistant", ok: true, content: "Checking and sending...", pending: true }); draw();
+      let reply;
+      try {
+        const r = await fetch("/api/ask", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ agentId: CHAT_AGENT, model: CHAT_MODEL, messages: [...history, { role: "user", content: text }] }) });
+        let j = null; try { j = await r.json(); } catch { /* none */ }
+        const rid = r.headers.get("x-obeyme-receipt");
+        if (r.ok) { const o = j.obeyme || {}; reply = { role: "assistant", ok: true, content: j.choices?.[0]?.message?.content ?? "", level: o.level, provider: o.provider, location: o.location, redacted: o.redacted, hidden: o.hidden, receipt: o.receipt || rid }; }
+        else reply = { role: "assistant", ok: false, content: (j && (j.error?.message || j.error)) || `Refused (${r.status}).`, code: j?.error?.code || j?.code, level: j?.error?.level, receipt: rid };
+      } catch { reply = { role: "assistant", ok: false, content: "Could not reach ObeyMe. Check your connection." }; }
+      CHAT[CHAT.length - 1] = reply; sendBtn.disabled = false; draw(); box.focus();
+    });
+    draw();
+    shell(h("div", { class: "card askcard" },
+      h("div", { class: "two" }, field("Ask as", agentSel, "The agent's data level and rules apply to every message."), field("Model", modelSel)),
+      log, form,
+      h("div", { class: "btns mt" }, h("button", { class: "btn ghost small", type: "button", onclick: () => { CHAT = []; draw(); } }, "Start a new conversation"),
+        h("span", { class: "small muted", text: "This conversation stays on this page; ObeyMe does not save it. Each message gets a signed receipt." }))),
+      "Ask AI", "Chat with your organisation's AI. Every message is checked against your data levels before it goes anywhere, and recorded.");
+  }
+
   async function apiView() {
     const base = `${location.origin}/v1`;
-    const d = await api("/api/providers");
+    const [d, tl] = await Promise.all([api("/api/providers"), api("/api/tools")]);
     const byId = Object.fromEntries(d.providers.map((p) => [p.id, p]));
     const aliases = [...new Set(d.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))];
     const model = aliases[0] || "assistant";
@@ -669,6 +765,7 @@
       h("div", { class: "card" }, h("h2", { text: "Connect an app" }), h("p", { class: "sub", text: "Ready to copy, already filled in with your address and first model." }),
         tabs([["Python", () => codeBlock(py)], ["JavaScript", () => codeBlock(js)], ["curl", () => codeBlock(curl)], ["An agent asking to act", () => codeBlock(act)]])),
       h("div", { class: "card" }, h("h2", { text: "Try it" }), h("p", { class: "sub", text: "Send a real request through ObeyMe and see the answer, the data level, where it was processed and its receipt." }), tryForm, out),
+      actionTester(tl.tools),
       h("div", { class: "card" }, h("h2", { text: "Everything the API does" }),
         h("div", { class: "scroll" }, h("table", { class: "t" }, h("tbody", {}, ENDPOINTS.map(([m, path, what]) => h("tr", {}, h("td", {}, h("span", { class: `verb ${m.toLowerCase()}`, text: m })), h("td", { class: "mono", text: `/v1${path}` }), h("td", { text: what })))))),
         h("p", { class: "small muted mt" }, "Full reference, error codes and how tools check that a call came from ObeyMe: ", h("a", { href: "/docs", target: "_blank", rel: "noopener", text: "API documentation" }), "."))),
@@ -788,7 +885,7 @@
   }
 
   // ---------- routing ----------
-  const VIEWS = { overview, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
+  const VIEWS = { overview, ask: askView, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; LIC = o.licence; }

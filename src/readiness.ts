@@ -96,6 +96,14 @@ const SERVICES: [string, RegExp][] = [
   ["Hugging Face", /(?:^|[.\s/])(?:api-inference\.)?huggingface\.co\b/i],
   ["Poe", /(?:^|[.\s/])poe\.com\b/i],
   ["Character.AI", /(?:^|[.\s/])character\.ai\b/i],
+  ["Groq", /(?:^|[.\s/])(?:api\.|console\.)?groq\.com\b/i],
+  ["OpenRouter", /(?:^|[.\s/])openrouter\.ai\b/i],
+  ["Together AI", /(?:^|[.\s/])(?:api\.)?together\.(?:ai|xyz)\b/i],
+  ["Fireworks AI", /(?:^|[.\s/])(?:api\.)?fireworks\.ai\b/i],
+  ["Cohere", /(?:^|[.\s/])(?:api\.|dashboard\.)?cohere\.(?:com|ai)\b/i],
+  ["Replicate", /(?:^|[.\s/])(?:api\.)?replicate\.com\b/i],
+  ["DeepInfra", /(?:^|[.\s/])(?:api\.)?deepinfra\.com\b/i],
+  ["Qwen and Alibaba Model Studio", /(?:dashscope(?:-intl)?\.aliyuncs\.com|chat\.qwen\.ai|qwenlm\.ai)/i],
 ];
 const IP = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
 

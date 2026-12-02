@@ -181,6 +181,17 @@ export function createTool(b: any): { tool: Tool; secret: string } {
   db.prepare("INSERT INTO tools (id, name, description, url, secret, money, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(tid, name, clean(b.description, 300), url, seal(secret, `tool:${tid}`), b.money ? 1 : 0, now());
   return { tool: tool(tid)!, secret };
 }
+/** The practice payment tool: lets a company try approvals without a real payment system. It never moves money. */
+export const PRACTICE_URL = "https://practice.obeyme.invalid/transfer";
+export function createPracticeTool(): Tool {
+  const existing = toolByName("practice.transfer");
+  if (existing) return existing;
+  allowOneMore("tools");
+  const tid = newId("tol");
+  db.prepare("INSERT INTO tools (id, name, description, url, secret, money, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(tid, "practice.transfer",
+    "Practice payment tool, built into ObeyMe. It records the request and returns a reference, but never moves money.", PRACTICE_URL, seal(token("omt_", 32), `tool:${tid}`), 1, now());
+  return tool(tid)!;
+}
 export const removeTool = (tid: string) => db.prepare("DELETE FROM tools WHERE id = ?").run(tid).changes > 0;
 
 export type Mode = "allow" | "approve" | "approve2" | "deny";

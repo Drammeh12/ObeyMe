@@ -13,7 +13,7 @@ import { createHmac } from "node:crypto";
 import { db, now, setting } from "./db.ts";
 import { seal, open, id as newId } from "./crypto.ts";
 import { HttpError, readCapped } from "./http.ts";
-import { agent as getAgent, grantFor, tool as getTool, toolSecret, type Agent, type Grant, type Tool } from "./registry.ts";
+import { agent as getAgent, grantFor, tool as getTool, toolSecret, PRACTICE_URL, type Agent, type Grant, type Tool } from "./registry.ts";
 import { decideAction, narrow, within } from "./policy.ts";
 import { issue } from "./receipts.ts";
 import type { User } from "./auth.ts";
@@ -126,6 +126,11 @@ export function action(aid: string, withData = false): ActionView | null {
 }
 
 async function callTool(t: Tool, payload: Record<string, unknown>): Promise<{ ok: boolean; result: unknown }> {
+  if (t.url === PRACTICE_URL) {
+    const input = (payload.input ?? {}) as Record<string, unknown>;
+    return { ok: true, result: { practice: true, reference: `PRACTICE-${String(payload.action).slice(-8).toUpperCase()}`, amount: payload.amount, to: input.to ?? null,
+      message: "Practice only: ObeyMe's practice tool recorded this payment, but no money moved.", approvedBy: payload.approvedBy } };
+  }
   const body = JSON.stringify(payload), ts = String(Math.floor(Date.now() / 1000));
   const sig = createHmac("sha256", toolSecret(t.id)).update(`${ts}.${body}`).digest("hex");
   try {
