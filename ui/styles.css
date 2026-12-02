@@ -458,8 +458,6 @@ footer.sov .motto p { font-size: 14px; }
 .iconbtn:hover { background: var(--night2); color: #fff; }
 .iconbtn.send { background: var(--brand); color: #fff; }
 .iconbtn.send:hover { background: var(--brand-hover); }
-.iconbtn.rec { background: var(--stop); color: #fff; animation: om-pulse 1.2s infinite; }
-@keyframes om-pulse { 50% { box-shadow: 0 0 0 6px rgba(192, 50, 42, .25); } }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .chips:empty { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 8px; background: var(--night2); border: 1px solid var(--line2); border-radius: 10px; padding: 5px 8px; max-width: 260px; }
@@ -479,4 +477,4 @@ footer.sov .motto p { font-size: 14px; }
   .msg, .msg.ai { max-width: 94%; }
   .suggest { grid-template-columns: 1fr; }
 }
-@media (prefers-reduced-motion: reduce) { .typing i, .iconbtn.rec { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .typing i { animation: none; } }

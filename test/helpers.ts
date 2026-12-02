@@ -14,12 +14,6 @@ export interface Upstream { url: string; server: Server; received: any[]; mode: 
 export async function upstream(name: string): Promise<Upstream> {
   const u: Upstream = { url: "", server: null as any, received: [], mode: "ok", close: () => new Promise((r) => u.server.close(() => r())) };
   u.server = createServer(async (req, res) => {
-    if (req.url === "/v1/audio/transcriptions") {
-      const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
-      if (u.mode === "down") { req.socket.destroy(); return; }
-      u.received.push({ body: { multipart: Buffer.concat(chunks).length }, auth: req.headers.authorization, path: req.url });
-      res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ text: `${name} heard a voice note.` })); return;
-    }
     let raw = ""; for await (const c of req) raw += c;
     if (u.mode === "down") { req.socket.destroy(); return; }
     if (u.mode === "error") { res.writeHead(500); res.end("{}"); return; }

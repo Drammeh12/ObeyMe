@@ -114,22 +114,10 @@ test("ObeyMe end to end", async () => {
   assert.match(String(st.headers.get("content-type")), /event-stream/);
   assert.match(await st.text(), /"Foreign "[\s\S]*"streams "/);
   assert.ok(String(st.headers.get("x-obeyme-receipt")).startsWith("rcp_"));
-  // voice notes: none without a speech model; with one, only to a provider that may receive what cannot be checked
-  const voice = (who: typeof owner) => who.call("/api/ask/voice", "POST", { agentId: loan.agent.id, mime: "audio/webm", audio: Buffer.alloc(2000, 7).toString("base64") });
-  assert.equal((await voice(owner)).data.error.code, "no_voice_model");
-  await owner.call("/api/models", "POST", { alias: "voice", providerId: fp.id, upstream: "whisper-foreign", priority: 1 });
-  const heardBefore = foreign.received.length;
-  r = await voice(owner);
-  assert.equal(r.status, 403, "a voice note cannot be checked, so it does not go abroad");
-  assert.equal(foreign.received.length, heardBefore);
-  await owner.call("/api/models", "POST", { alias: "voice", providerId: lp.id, upstream: "whisper-local", priority: 2 });
-  r = await voice(owner);
-  assert.equal(r.data.text, "Local heard a voice note.");
-  assert.equal(r.data.obeyme.location, "On your own premises");
   // an organisation may choose to treat what cannot be read at the agent's own level; that is recorded and flagged
   await owner.call("/api/settings", "PUT", { unreadable: "agent" });
-  r = await voice(owner);
-  assert.equal(r.data.text, "Foreign heard a voice note.");
+  r = await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: picMsg });
+  assert.equal(r.status, 200, "at the agent's level, a Level 1 agent may send a picture abroad");
   assert.ok((await owner.call("/api/readiness")).data.findings.some((f: any) => f.id === "unreadable"));
   await owner.call("/api/settings", "PUT", { unreadable: "level3" });
   assert.equal((await owner.call("/api/settings", "PUT", { unreadable: "anything" })).status, 400);

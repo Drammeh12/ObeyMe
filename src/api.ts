@@ -17,7 +17,7 @@ import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
-import { chatAs, transcribeAs } from "./gateway.ts";
+import { chatAs } from "./gateway.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -345,16 +345,6 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       await chatAs(req, res, a, { model: clean(b.model, 60), messages, stream: b.stream === true }, w.user.name);
       return true;
     }
-    if (path === "/api/ask/voice" && method === "POST") {
-      const b = await readJson(req, 16 * 1024 * 1024);
-      const a = agentOr404(String(b.agentId ?? ""));
-      if (a.ownerId !== w.user.id && !auth.can(w.user.role, "manage")) throw new HttpError(403, `Only ${a.ownerName} or an administrator may use ${a.name}.`, "forbidden");
-      const audio = Buffer.from(String(b.audio ?? ""), "base64");
-      if (audio.length < 200) throw new HttpError(400, "The voice note was empty.", "empty");
-      if (audio.length > 12 * 1024 * 1024) throw new HttpError(413, "Voice notes can be up to about 10 minutes.", "too_large");
-      await transcribeAs(req, res, a, audio, clean(b.mime, 60), w.user.name);
-      return true;
-    }
 
     // ---------- tools ----------
     if (path === "/api/tools" && method === "GET") return json(res, 200, { tools: reg.tools() }), true;
@@ -488,10 +478,10 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       }
       if (b.delegation !== undefined) setSetting("delegation_on", !!b.delegation);
       if (b.unreadable !== undefined) {
-        if (!["level3", "agent"].includes(b.unreadable)) throw new HttpError(400, "Choose how to treat pictures, files and voice notes.", "bad_unreadable");
+        if (!["level3", "agent"].includes(b.unreadable)) throw new HttpError(400, "Choose how to treat pictures and scanned files.", "bad_unreadable");
         setSetting("unreadable", b.unreadable);
       }
-      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures, files and voice notes treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}.`);
+      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures and scanned files treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}.`);
       return json(res, 200, { ok: true }), true;
     }
 

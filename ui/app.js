@@ -629,7 +629,7 @@
 
   // ---------- Ask AI ----------
   // A chat for staff, like ChatGPT or Claude, through one of the organisation's agents. Every message,
-  // document, picture and voice note is checked by ObeyMe before it goes anywhere, and each answer has a
+  // document and picture is checked by ObeyMe before it goes anywhere, and each answer has a
   // signed receipt. Conversations are kept only in this browser; a refused message is never kept or sent again.
   let CHATS = [], CHAT_ID = null, CHAT_AGENT = null, CHAT_MODEL = null, ASKING = null;
   const chatsKey = () => `om_chats_${ME.id}`;
@@ -688,8 +688,7 @@
     const [ag, pv] = await Promise.all([api("/api/agents"), api("/api/providers")]);
     const mine = ag.agents.filter((a) => a.status !== "revoked" && (CAN.manage || a.ownerId === ME.id));
     const byId = Object.fromEntries(pv.providers.map((p) => [p.id, p]));
-    const aliases = [...new Set(pv.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))].filter((x) => x !== "voice");
-    const hasVoice = pv.models.some((m) => m.alias === "voice" && byId[m.providerId]?.enabled);
+    const aliases = [...new Set(pv.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))];
     if (!mine.length || !aliases.length) {
       return shell(h("div", { class: "empty" }, h("b", { text: !aliases.length ? "No AI model yet." : "No agent you can use yet." }),
         !aliases.length ? (CAN.manage ? h("a", { href: "#providers", text: "Add an AI provider and a model" }) : "Ask an administrator to add an AI provider.")
@@ -711,9 +710,8 @@
     const fileIn = h("input", { type: "file", multiple: true, hidden: true, accept: ".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.tsv,.json,.log,.xml,.html,.png,.jpg,.jpeg,.webp,.gif" });
     let pending = []; // attachments waiting to be sent: { name, kind, text?, dataUrl?, note }
     const ic = (d) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
-    const ICON = { clip: "M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5", mic: "M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM19 11a7 7 0 0 1-14 0M12 18v3", up: "M12 19V5M5 12l7-7 7 7", stop: "M7 7h10v10H7z", copy: "M9 9h10v10H9zM5 15V5h10" };
+    const ICON = { clip: "M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6l8.5-8.5", up: "M12 19V5M5 12l7-7 7 7", stop: "M7 7h10v10H7z", copy: "M9 9h10v10H9zM5 15V5h10" };
     const attachBtn = h("button", { class: "iconbtn", type: "button", title: "Attach a document or picture", "aria-label": "Attach a document or picture", onclick: () => fileIn.click() }, ic(ICON.clip));
-    const micBtn = h("button", { class: "iconbtn", type: "button", title: hasVoice ? "Record a voice note" : "Voice notes need a speech model", "aria-label": "Record a voice note" }, ic(ICON.mic));
     const sendBtn = h("button", { class: "iconbtn send", type: "submit", title: "Send", "aria-label": "Send" }, ic(ICON.up));
     const grow = () => { box.style.height = "auto"; box.style.height = Math.min(220, box.scrollHeight) + "px"; };
     box.addEventListener("input", grow);
@@ -757,42 +755,13 @@
       if (!c || !c.messages.length) {
         log.replaceChildren(h("div", { class: "ask-hello" },
           h("h2", { text: `How can I help, ${String(ME.name || "").split(" ")[0]}?` }),
-          h("p", { class: "muted", text: "Ask anything, attach a document or picture, or send a voice note. ObeyMe checks everything first: customer details like a BVN never go where your rules do not allow." }),
+          h("p", { class: "muted", text: "Ask anything, or attach a document or picture. ObeyMe checks everything first: customer details like a BVN never go where your rules do not allow." }),
           h("div", { class: "suggest" }, SUGGEST.map((t) => h("button", { type: "button", class: "sugg", onclick: () => { box.value = t; grow(); box.focus(); } }, t)))));
       } else log.replaceChildren(...c.messages.map(bubble));
       log.scrollTop = log.scrollHeight;
     }
 
-    // Voice notes: recorded here, turned into text through ObeyMe, then put in the message box to check before sending.
-    let rec = null, recStart = 0, recTimer = null;
-    micBtn.onclick = async () => {
-      if (!hasVoice) { note.textContent = CAN.manage ? "To use voice notes, add a model named voice on AI providers (for example whisper-large-v3 on Groq)." : "Voice notes are not set up yet. Ask an administrator to add a speech model."; return; }
-      if (rec) { rec.stop(); return; }
-      let stream;
-      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { note.textContent = "The microphone is blocked. Allow it in the browser to record a voice note."; return; }
-      const chunks = [];
-      rec = new MediaRecorder(stream);
-      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-      rec.onstop = async () => {
-        clearInterval(recTimer); stream.getTracks().forEach((t) => t.stop());
-        micBtn.classList.remove("rec"); const mime = rec.mimeType || "audio/webm"; rec = null;
-        const blob = new Blob(chunks, { type: mime });
-        if (blob.size < 500) { note.textContent = "That voice note was too short."; return; }
-        note.textContent = "Turning your voice note into text through ObeyMe…";
-        const b64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(",")[1]); fr.readAsDataURL(blob); });
-        try {
-          const r = await fetch("/api/ask/voice", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ agentId: CHAT_AGENT, audio: b64, mime }) });
-          let j = null; try { j = await r.json(); } catch { /* none */ }
-          if (!r.ok) { note.textContent = (j && (j.error?.message || j.error)) || "The voice note was refused."; return; }
-          box.value = (box.value ? box.value + " " : "") + j.text.trim(); grow(); box.focus();
-          note.textContent = `Voice note turned into text by ${j.obeyme?.provider || "the speech model"} (${j.obeyme?.location || ""}). Check it, then send.`;
-        } catch { note.textContent = "Could not reach ObeyMe. Check your connection."; }
-      };
-      rec.start(); recStart = Date.now(); micBtn.classList.add("rec");
-      recTimer = setInterval(() => { const s = Math.floor((Date.now() - recStart) / 1000); note.textContent = `Recording ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. Tap the microphone again to stop.`; if (s >= 600) rec && rec.stop(); }, 250);
-    };
-
-    const form = h("form", { class: "composer" }, chips, h("div", { class: "composer-row" }, attachBtn, micBtn, box, sendBtn), fileIn);
+    const form = h("form", { class: "composer" }, chips, h("div", { class: "composer-row" }, attachBtn, box, sendBtn), fileIn);
     box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !window.matchMedia("(pointer: coarse)").matches) { e.preventDefault(); form.requestSubmit(); } });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -855,7 +824,7 @@
         h("div", { class: "askbar" }, h("button", { class: "btn ghost small convs-toggle", type: "button", onclick: () => document.body.classList.toggle("convs-open") }, "Chats"),
           h("label", { class: "pick" }, h("span", { text: "Ask as" }), agentSel), h("label", { class: "pick" }, h("span", { text: "Model" }), modelSel)),
         log, form, note,
-        h("p", { class: "tiny muted ask-foot", text: "Every message, document, picture and voice note is checked by ObeyMe first and gets a signed receipt." }))),
+        h("p", { class: "tiny muted ask-foot", text: "Every message, document and picture is checked by ObeyMe first and gets a signed receipt." }))),
       "Ask AI", "Chat with your organisation's AI, safely.");
     setTimeout(() => box.focus(), 50);
   }
@@ -989,7 +958,7 @@
     const ssoCard = CAN.members ? await companySignInCard() : null;
     shell(h("div", {},
       CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Prompts, files and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
-        field("Pictures, scanned files and voice notes", unreadable, "ObeyMe cannot check these for a BVN, NIN or account number. As Level 3 they never leave Nigeria. At the agent's level, a Level 1 agent may send them abroad: choose this only for agents that never see customer data."),
+        field("Pictures and scanned files", unreadable, "ObeyMe cannot check these for a BVN, NIN or account number. As Level 3 they never leave Nigeria. At the agent's level, a Level 1 agent may send them abroad: choose this only for agents that never see customer data."),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1", unreadable: unreadable.value } }); toast("Saved."); } }, "Save")))) : null,
       members && members.requests.length ? h("div", { class: "card attention" }, h("h2", { text: "Waiting to join" }), h("p", { class: "sub", text: "These people used a company key to ask to join. Accepted people start as viewers; change their role below." }),
         h("div", { class: "rows" }, members.requests.map((q) => h("div", { class: "row" },

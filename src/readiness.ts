@@ -56,7 +56,7 @@ export function review(): Finding[] {
   else if (!ps.some((p) => p.location !== "outside")) add({ id: "no-local", severity: "medium", title: "No AI model runs in Nigeria", seen: "Every provider is outside Nigeria.", why: "Requests with a BVN, NIN or account number will always be refused or hidden.", fix: "Run a model on your own premises or in a Nigerian data centre for sensitive work.", rule: NITDA });
 
   // What ObeyMe cannot read.
-  if (setting<string>("unreadable", "level3") === "agent") add({ id: "unreadable", severity: "medium", title: "Pictures, files and voice notes follow the agent's level", seen: "Settings: what ObeyMe cannot read is treated at the agent's own level, not Level 3.", why: "ObeyMe cannot check a picture, scanned file or voice note for a BVN, NIN or account number, so with this choice one can go to a provider abroad.", fix: "In Settings, treat pictures, files and voice notes as Level 3, unless the agents that use them only ever see open data.", rule: `${NITDA}; ${NDPA}` });
+  if (setting<string>("unreadable", "level3") === "agent") add({ id: "unreadable", severity: "medium", title: "Pictures and scanned files follow the agent's level", seen: "Settings: what ObeyMe cannot read is treated at the agent's own level, not Level 3.", why: "ObeyMe cannot check a picture or scanned file for a BVN, NIN or account number, so with this choice one can go to a provider abroad.", fix: "In Settings, treat pictures and scanned files as Level 3, unless the agents that use them only ever see open data.", rule: `${NITDA}; ${NDPA}` });
 
   // What agents may do.
   for (const a of ags) {
