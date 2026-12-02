@@ -55,6 +55,9 @@ export function review(): Finding[] {
   if (!ps.length) add({ id: "no-providers", severity: "medium", title: "No AI providers yet", seen: "Nothing is registered.", why: "Agents cannot use AI until a provider is added.", fix: "Add a model on your own servers (for example Ollama or vLLM) and any approved providers." });
   else if (!ps.some((p) => p.location !== "outside")) add({ id: "no-local", severity: "medium", title: "No AI model runs in Nigeria", seen: "Every provider is outside Nigeria.", why: "Requests with a BVN, NIN or account number will always be refused or hidden.", fix: "Run a model on your own premises or in a Nigerian data centre for sensitive work.", rule: NITDA });
 
+  // What ObeyMe cannot read.
+  if (setting<string>("unreadable", "level3") === "agent") add({ id: "unreadable", severity: "medium", title: "Pictures, files and voice notes follow the agent's level", seen: "Settings: what ObeyMe cannot read is treated at the agent's own level, not Level 3.", why: "ObeyMe cannot check a picture, scanned file or voice note for a BVN, NIN or account number, so with this choice one can go to a provider abroad.", fix: "In Settings, treat pictures, files and voice notes as Level 3, unless the agents that use them only ever see open data.", rule: `${NITDA}; ${NDPA}` });
+
   // What agents may do.
   for (const a of ags) {
     for (const g of reg.grants(a.id)) {

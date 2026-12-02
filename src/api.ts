@@ -17,7 +17,7 @@ import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
-import { chatAs } from "./gateway.ts";
+import { chatAs, transcribeAs } from "./gateway.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -331,13 +331,28 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
 
     // ---------- Ask AI: a signed-in person asks through one of the agents ----------
     if (path === "/api/ask" && method === "POST") {
-      const b = await readJson(req, 1024 * 1024);
+      const b = await readJson(req, 12 * 1024 * 1024);
       const a = agentOr404(String(b.agentId ?? ""));
       // Only the person responsible for an agent, or an administrator, may speak through it.
       if (a.ownerId !== w.user.id && !auth.can(w.user.role, "manage")) throw new HttpError(403, `Only ${a.ownerName} or an administrator may use ${a.name}.`, "forbidden");
-      const messages = Array.isArray(b.messages) ? b.messages.slice(-40).map((m: any) => ({ role: m?.role === "assistant" ? "assistant" : "user", content: clean(m?.content, 20_000) })) : [];
-      if (!messages.length || !messages[messages.length - 1].content) throw new HttpError(400, "Type a message.", "empty");
-      await chatAs(req, res, a, { model: clean(b.model, 60), messages }, w.user.name);
+      // Text, and pictures as data addresses. Documents arrive as their text, read in the browser, so ObeyMe can check every word.
+      const part = (p: any) => p?.type === "image_url" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(String(p.image_url?.url ?? "")) && String(p.image_url.url).length <= 8_000_000
+        ? { type: "image_url", image_url: { url: String(p.image_url.url) } } : { type: "text", text: clean(p?.text, 200_000) };
+      const messages = Array.isArray(b.messages) ? b.messages.slice(-40).map((m: any) => ({ role: m?.role === "assistant" ? "assistant" : "user",
+        content: Array.isArray(m?.content) ? m.content.slice(0, 12).map(part) : clean(m?.content, 200_000) })) : [];
+      const last = messages[messages.length - 1];
+      if (!last || (typeof last.content === "string" ? !last.content : !last.content.length)) throw new HttpError(400, "Type a message.", "empty");
+      await chatAs(req, res, a, { model: clean(b.model, 60), messages, stream: b.stream === true }, w.user.name);
+      return true;
+    }
+    if (path === "/api/ask/voice" && method === "POST") {
+      const b = await readJson(req, 16 * 1024 * 1024);
+      const a = agentOr404(String(b.agentId ?? ""));
+      if (a.ownerId !== w.user.id && !auth.can(w.user.role, "manage")) throw new HttpError(403, `Only ${a.ownerName} or an administrator may use ${a.name}.`, "forbidden");
+      const audio = Buffer.from(String(b.audio ?? ""), "base64");
+      if (audio.length < 200) throw new HttpError(400, "The voice note was empty.", "empty");
+      if (audio.length > 12 * 1024 * 1024) throw new HttpError(413, "Voice notes can be up to about 10 minutes.", "too_large");
+      await transcribeAs(req, res, a, audio, clean(b.mime, 60), w.user.name);
       return true;
     }
 
@@ -463,7 +478,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       await licence.checkIn();
       return json(res, 200, { licence: { enabled: true, state: licence.state(), suspended: licence.suspended().on } }), true;
     }
-    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
+    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), unreadable: setting("unreadable", "level3"), keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
     if (path === "/api/settings" && method === "PUT") {
       need(w, "manage");
       const b = await readJson(req);
@@ -472,7 +487,11 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
         setSetting("logging", b.logging);
       }
       if (b.delegation !== undefined) setSetting("delegation_on", !!b.delegation);
-      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}.`);
+      if (b.unreadable !== undefined) {
+        if (!["level3", "agent"].includes(b.unreadable)) throw new HttpError(400, "Choose how to treat pictures, files and voice notes.", "bad_unreadable");
+        setSetting("unreadable", b.unreadable);
+      }
+      record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures, files and voice notes treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}.`);
       return json(res, 200, { ok: true }), true;
     }
 

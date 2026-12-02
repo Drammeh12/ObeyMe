@@ -102,6 +102,37 @@ test("ObeyMe end to end", async () => {
   r = await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: [{ role: "user", content: "BVN 22123456789 please" }] });
   assert.equal(r.status, 403);
   assert.equal(r.data.error.code, "no_allowed_route");
+  // a picture in Ask AI is checked the same way: not abroad, but the local model may see it
+  const picMsg = [{ role: "user", content: [{ type: "text", text: "What is in this?" }, { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } }] }];
+  assert.equal((await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: picMsg })).status, 403);
+  assert.match((await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "assistant", messages: picMsg })).data.choices[0].message.content, /^Local answered/);
+  // a picture of the wrong kind is not passed on as a picture
+  r = await owner.call("/api/ask", "POST", { agentId: loan.agent.id, model: "foreign-only", messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://evil.example/x.png" } }, { type: "text", text: "hi" }] }] });
+  assert.equal(r.status, 200, "an outside address is treated as text, not fetched");
+  // streamed answers in Ask AI, with the receipt in the first header
+  const st = await fetch(om.base + "/api/ask", { method: "POST", headers: { "content-type": "application/json", cookie: owner.cookie(), origin: om.base }, body: JSON.stringify({ agentId: loan.agent.id, model: "foreign-only", stream: true, messages: [{ role: "user", content: "Hello" }] }) });
+  assert.match(String(st.headers.get("content-type")), /event-stream/);
+  assert.match(await st.text(), /"Foreign "[\s\S]*"streams "/);
+  assert.ok(String(st.headers.get("x-obeyme-receipt")).startsWith("rcp_"));
+  // voice notes: none without a speech model; with one, only to a provider that may receive what cannot be checked
+  const voice = (who: typeof owner) => who.call("/api/ask/voice", "POST", { agentId: loan.agent.id, mime: "audio/webm", audio: Buffer.alloc(2000, 7).toString("base64") });
+  assert.equal((await voice(owner)).data.error.code, "no_voice_model");
+  await owner.call("/api/models", "POST", { alias: "voice", providerId: fp.id, upstream: "whisper-foreign", priority: 1 });
+  const heardBefore = foreign.received.length;
+  r = await voice(owner);
+  assert.equal(r.status, 403, "a voice note cannot be checked, so it does not go abroad");
+  assert.equal(foreign.received.length, heardBefore);
+  await owner.call("/api/models", "POST", { alias: "voice", providerId: lp.id, upstream: "whisper-local", priority: 2 });
+  r = await voice(owner);
+  assert.equal(r.data.text, "Local heard a voice note.");
+  assert.equal(r.data.obeyme.location, "On your own premises");
+  // an organisation may choose to treat what cannot be read at the agent's own level; that is recorded and flagged
+  await owner.call("/api/settings", "PUT", { unreadable: "agent" });
+  r = await voice(owner);
+  assert.equal(r.data.text, "Foreign heard a voice note.");
+  assert.ok((await owner.call("/api/readiness")).data.findings.some((f: any) => f.id === "unreadable"));
+  await owner.call("/api/settings", "PUT", { unreadable: "level3" });
+  assert.equal((await owner.call("/api/settings", "PUT", { unreadable: "anything" })).status, 400);
 
   // fail closed: the only allowed provider is down, so the request fails instead of going abroad
   local.mode = "down";

@@ -127,7 +127,7 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
   // Pictures, files and sound cannot be checked for identifiers, so they count as Level 3:
   // if ObeyMe cannot check it, it does not leave for a place that may not receive Level 3 data.
   const unreadable = kind === "chat" ? unreadableParts(body.messages) : 0;
-  if (unreadable) { detected = Math.max(detected, 3); sensitive.push({ type: "attachment", count: unreadable }); }
+  if (unreadable) { if (unreadableIsLevel3()) detected = Math.max(detected, 3); sensitive.push({ type: "attachment", count: unreadable }); }
   const logging = setting<"none" | "hash" | "redacted">("logging", "hash");
   const promptHash = logging === "none" ? null : fingerprint(text);
   const p = plan(a, alias, detected, models(), providers());
@@ -255,6 +255,62 @@ async function routed(req: IncomingMessage, res: ServerResponse, a: Agent, kind:
   return fail(res, 503, "No allowed provider is available right now. The request was not sent to any other provider.", "allowed_route_unavailable", { tried }, rc.id);
 }
 
+/** The organisation's choice for what ObeyMe cannot read (pictures, files, voice): Level 3 (the default and safest), or the agent's own level. */
+export const unreadableIsLevel3 = () => setting<"level3" | "agent">("unreadable", "level3") !== "agent";
+
+/**
+ * A voice note from a signed-in person, turned into text by a speech model (the model named "voice").
+ * Sound cannot be checked before it is sent, so it follows the same rule as pictures; the text that comes
+ * back is checked like any typed message when the person sends it.
+ */
+export async function transcribeAs(req: IncomingMessage, res: ServerResponse, a: Agent, audio: Buffer, mime: string, person: string): Promise<void> {
+  try {
+    if (!admit(a, res)) return;
+    const agentRef = { id: a.id, name: a.name, owner: a.ownerName, department: a.department };
+    const authority = [person, a.name];
+    const detected = unreadableIsLevel3() ? 3 : 1;
+    const sensitive = [{ type: "attachment" as const, count: 1 }];
+    const p = plan(a, "voice", detected, models(), providers());
+    const here = install.refuses(p.level);
+    if (here) {
+      const r = issue({ kind: "ai.transcription", decision: "DENY", reason: here, policy: "installation-location", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive });
+      return fail(res, 403, `${here} A voice note cannot be checked before it is sent, so it counts as Level ${p.level}.`, "installation_not_allowed", { level: p.level }, r.id);
+    }
+    const attempts = p.attempts.filter((x) => !x.redact); // sound cannot be hidden in part
+    if (!attempts.length) {
+      const known = models().some((m) => m.alias === "voice");
+      const why = !known ? "No speech model yet. An administrator adds a model named voice (for example whisper-large-v3) to use voice notes." : `A voice note cannot be checked before it is sent, so it counts as Level ${p.level}, and no speech provider may receive Level ${p.level} data. Nothing was sent.`;
+      const r = issue({ kind: "ai.transcription", decision: "DENY", reason: why, policy: known ? "data-level-routing" : "model-registry", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive });
+      return fail(res, known ? 403 : 404, why, known ? "no_allowed_route" : "no_voice_model", { level: p.level }, r.id);
+    }
+    const tried: { provider: string; error: string }[] = [];
+    for (const at of attempts) {
+      const route = { provider: at.provider.name, location: LOCATION_TEXT[at.provider.location], model: at.model.upstream };
+      const key = providerKey(at.provider.id);
+      const form = new FormData();
+      form.append("model", at.model.upstream);
+      form.append("file", new Blob([audio], { type: mime || "audio/webm" }), mime.includes("ogg") ? "voice.ogg" : mime.includes("mp4") ? "voice.m4a" : "voice.webm");
+      let r: Response;
+      try {
+        await guardUrl(at.provider.baseUrl, at.provider.name);
+        r = await fetch(`${at.provider.baseUrl}/audio/transcriptions`, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(120_000), headers: key ? { authorization: `Bearer ${key}` } : {}, body: form });
+      } catch (e) { providerHealth(at.provider.id, false, (e as Error).message); tried.push({ provider: at.provider.name, error: "could not be reached" }); continue; }
+      if (!r.ok) { tried.push({ provider: at.provider.name, error: `answered ${r.status}` }); continue; }
+      providerHealth(at.provider.id, true);
+      let text = "";
+      try { const j: any = await r.json(); text = String(j.text ?? ""); } catch { tried.push({ provider: at.provider.name, error: "gave no text" }); continue; }
+      const rc = issue({ kind: "ai.transcription", decision: "ALLOW", reason: `Voice note turned into text by ${at.provider.name}; it may receive up to Level ${at.provider.maxLevel}.`, policy: "data-level-routing", agent: agentRef, authority, level: { declared: a.level, detected, effective: at.level }, route, sensitive });
+      return json(res, 200, { text, obeyme: { receipt: rc.id, level: at.level, provider: at.provider.name, location: route.location } }, { "X-ObeyMe-Receipt": rc.id });
+    }
+    const rc = issue({ kind: "ai.transcription", decision: "DENY", reason: "Every allowed speech provider failed. The voice note was not sent anywhere else.", policy: "fail-closed", agent: agentRef, authority, level: { declared: a.level, detected, effective: p.level }, sensitive, detail: { tried } });
+    return fail(res, 503, "No allowed speech provider answered. The voice note was not sent anywhere else.", "allowed_route_unavailable", { tried }, rc.id);
+  } catch (e) {
+    if (e instanceof HttpError) return fail(res, e.status, e.message, e.code);
+    console.error("voice:", e);
+    fail(res, 500, "Something went wrong inside ObeyMe. Nothing was sent.", "internal");
+  }
+}
+
 /** Pictures, files and sound inside chat messages. */
 function unreadableParts(messages: any[]): number {
   let n = 0;
@@ -266,7 +322,7 @@ function unreadableParts(messages: any[]): number {
 export async function chatAs(req: IncomingMessage, res: ServerResponse, a: Agent, body: any, person: string): Promise<void> {
   try {
     if (!admit(a, res)) return;
-    await routed(req, res, a, "chat", { body: { ...body, stream: false }, person });
+    await routed(req, res, a, "chat", { body: { ...body, stream: body.stream === true }, person });
   } catch (e) {
     if (e instanceof HttpError) return fail(res, e.status, e.message, e.code);
     console.error("ask:", e);

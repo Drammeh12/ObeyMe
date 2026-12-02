@@ -2,6 +2,14 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.9.3, 2 December 2026
+- Ask AI now works like ChatGPT or Claude: saved conversations (in the browser only), answers that type out as they arrive with headings, lists and tables, a stop button, copy, and suggestions to start.
+- Documents: attach PDF, Word, Excel, PowerPoint or text files. They are read in the browser and sent as text, so ObeyMe checks every word; a document with a BVN is held to Level 3 like a typed one. A scanned PDF with no text is refused with a clear message.
+- Pictures can be attached and follow the rule for what ObeyMe cannot read.
+- Voice notes: record, and ObeyMe turns them into text through a speech model named voice (for example whisper-large-v3), then puts the text in the message box to check before sending. Sound cannot be checked first, so it follows the same rule as pictures.
+- Settings: an organisation can choose to treat pictures, scanned files and voice notes as Level 3 (the default) or at the agent's own level. The choice is recorded, and the readiness check flags it.
+- A refused message is never kept in the conversation or sent again with later ones.
+
 ## 0.9.2, 2 December 2026
 - Pictures, files and sound inside a message cannot be checked for a BVN, NIN, card or account number, so ObeyMe now treats them as Level 3: they never go to a provider that may not receive Level 3 data. An agent set to hide identifiers sends the text with the picture or file removed instead.
 - Ask AI: a chat page for staff. Each person asks through an agent they are responsible for (administrators through any agent), with the same data levels, routing and receipts as the API, and their own name on the receipt. The conversation is not saved; a refused message is never sent again with later ones.
