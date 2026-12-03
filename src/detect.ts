@@ -22,7 +22,9 @@ export type Kind = "bvn" | "nin" | "phone" | "account" | "card" | "email" | "att
 export const LABEL: Record<Kind, string> = { bvn: "BVN", nin: "NIN", phone: "phone number", account: "bank account number", card: "card number", email: "email address", attachment: "picture or file ObeyMe cannot read", word: "name on your sensitive list" };
 const RAISES: Record<Kind, number> = { bvn: 3, nin: 3, card: 3, account: 3, phone: 2, email: 2, attachment: 3, word: 2 };
 
-interface Hit { kind: Kind; start: number; end: number; tag?: string }
+export interface Hit { kind: Kind; start: number; end: number; tag?: string }
+/** The data level one kind of identifier raises a request to. */
+export const levelOfKind = (k: Kind) => RAISES[k];
 
 function luhn(digits: string): boolean {
   let sum = 0, alt = false;

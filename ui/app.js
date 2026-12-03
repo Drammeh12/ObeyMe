@@ -299,7 +299,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["ask", "Ask ObeyMe"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["ask", "Ask ObeyMe"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["vault", "Vault"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
@@ -414,6 +414,7 @@
       field("What it is for", input("purpose", { placeholder: "Summarises loan applications for officers" })),
       field("Data level", select("level", Object.entries(LEVELS), 1), "The highest level of data this agent works with. Level 3 and 4 never leave Nigeria."),
       field("If a request contains a BVN, NIN, account or card number, or a name on your sensitive list", select("sensitive", [["block", "Keep it in Nigeria: use a local model or refuse"], ["mask", "Mask it: send placeholders, then put the real details back in the answer"], ["redact", "Hide those details, then allow lower-level providers"]], "block"), "Masking lets an AI abroad help without ever seeing who the customer is: [CUSTOMER_1] goes out, the real name comes back in the answer."),
+      field("Vault", select("vault", VAULT, "none"), "The Vault swaps customer details for tokens, so outside services never see them. Turning tokens back into real details is for trusted systems only."),
       field("Requests per day", input("dailyLimit", { type: "number", min: 1, value: 1000 })),
       h("button", { class: "btn", type: "submit" }, "Register")), async (b) => {
       const r = await api("/api/agents", { method: "POST", body: { ...b, level: Number(b.level), dailyLimit: Number(b.dailyLimit) } });
@@ -422,6 +423,7 @@
     });
     const dr = drawer(h("h2", { text: "Register an agent" }), h("div", { class: "mt" }, f));
   }
+  const VAULT = [["none", "No Vault access"], ["tokenize", "May turn customer details into tokens"], ["detokenize", "May also turn tokens back into real details"]];
   async function openAgent(id) {
     const d = await api(`/api/agents/${id}`), a = d.agent;
     const act = (path, ask) => async () => { if (ask && !confirm(ask)) return; try { await api(`/api/agents/${id}/${path}`, { method: "POST", body: {} }); toast("Done."); dr.close(); openAgent(id); render(); } catch (e) { toast(e.message, true); } };
@@ -442,6 +444,11 @@
     const dr = drawer(h("div", { class: "btns" }, lvl(a.level), statusPill(a.status)), h("h2", { class: "mt", text: a.name }), h("p", { class: "muted", text: a.purpose || "" }),
       h("dl", { class: "kv mt" }, h("dt", { text: "Responsible person" }), h("dd", { text: a.ownerName }), h("dt", { text: "Department" }), h("dd", { text: a.department || "None" }), h("dt", { text: "Data level" }), h("dd", { text: LEVELS[a.level] }),
         h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "mask" ? "Masked with placeholders, put back in the answer" : a.sensitive === "redact" ? "Hidden before going to lower-level providers" : "Kept in Nigeria: local model or refused" }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
+        h("dt", { text: "Vault" }), h("dd", {}, CAN.manage && a.status !== "revoked" ? (() => {
+          const v = select("vault", VAULT, a.vault || "none");
+          v.addEventListener("change", async () => { try { await api(`/api/agents/${id}`, { method: "PATCH", body: { vault: v.value } }); toast("Vault access saved."); } catch (e) { toast(e.message, true); } });
+          return v;
+        })() : (VAULT.find((x) => x[0] === (a.vault || "none")) || [])[1]),
         h("dt", { text: "Requests per day" }), h("dd", { text: String(a.dailyLimit) }), h("dt", { text: "Last used" }), h("dd", { text: a.lastUsedAt ? when(a.lastUsedAt) : "Never" })),
       h("div", { class: "mt" }, buttons),
       h("div", { class: "card mt" }, h("h2", { text: "What it may do" }), h("p", { class: "sub", text: "Each tool: allowed alone, with approval, or never. For money, set how much it may move alone and with one approver; above that, two people must approve." }),
@@ -526,6 +533,78 @@
       dr.box.replaceChildren(h("h2", { text: `${r.tool.name} added` }), copyBox("Tool secret", r.secret, "Shown once."), h("p", { class: "small muted mt", text: "Give it to the tool. It checks X-ObeyMe-Signature (HMAC-SHA256 of the timestamp, a dot, and the body) to refuse anything that did not come through ObeyMe." }), h("button", { class: "btn mt", type: "button", onclick: () => { dr.close(); render(); } }, "Done"));
     });
     const dr = drawer(h("h2", { text: "Add a tool" }), h("div", { class: "mt" }, f));
+  }
+
+  // ---------- the Vault ----------
+  async function vaultView() {
+    const d = await api("/api/vault");
+    const base = `${location.origin}/v1`;
+    const intro = h("div", { class: "card" }, h("h2", { text: "Keep customer details in Nigeria, still use any software" }),
+      h("p", { class: "sub", text: "Your CRM, support desk, analytics or email tool may run abroad. Send them data through the Vault: every BVN, NIN, card, account number, phone, email and sensitive name is swapped for a token that looks the same, and the real value stays sealed here. Only this ObeyMe can turn a token back, and every time it does, a signed receipt is written." }),
+      h("div", { class: "grid g4 mt" },
+        h("div", { class: "stat" }, h("b", { text: String(d.tokens) }), h("span", { text: "details kept here as tokens" })),
+        ...d.byKind.slice(0, 5).map((k) => h("div", { class: "stat" }, h("b", { text: String(k.count) }), h("span", { text: k.label })))),
+      d.canKeepLevel3 ? null : h("p", { class: "small mt amber-text", text: `This ObeyMe runs outside Nigeria (${d.installation.place || d.installation.text}), so the Vault may keep only Level ${d.installation.maxLevel} details here. For BVN, NIN, cards and account numbers, run ObeyMe in Nigeria or on your own premises.` }));
+
+    // Try it
+    const box = h("textarea", { class: "i plain", rows: 3 }, "Customer Ade Stores, BVN 22123456789, phone 0803 123 4567, email ade@stores.ng");
+    const out = h("div", { class: "mt", "aria-live": "polite" });
+    const tryCard = CAN.manage ? h("div", { class: "card mt" }, h("h2", { text: "Try it" }), h("p", { class: "sub", text: "Type text with customer details. Names come from the sensitive list in Settings." }), box,
+      h("div", { class: "btns mt" }, h("button", { class: "btn", type: "button", onclick: async () => {
+        try {
+          const r = await api("/api/vault/try", { method: "POST", body: { text: box.value } });
+          out.replaceChildren(h("h3", { text: "What an outside service would receive" }), h("pre", { class: "json wrap", text: r.text }),
+            h("p", { class: "small muted", text: r.found.length ? `Swapped: ${r.found.map((f) => `${f.count} ${f.label || f.type}`).join(", ")}. ${r.fresh} new token${r.fresh === 1 ? "" : "s"}; the same detail always gets the same token.` : "No customer details found." }));
+        } catch (e) { toast(e.message, true); }
+      } }, "Swap for tokens")), out) : null;
+
+    // Destinations
+    const dests = h("div", { class: "card mt" }, h("h2", { text: "Outside services" }),
+      h("p", { class: "sub", text: "Services agents send data to through the Vault. ObeyMe adds their login headers itself, so agents never hold them." }),
+      d.destinations.length ? h("div", { class: "rows" }, d.destinations.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: x.name }), h("div", { class: "m", text: `${x.url} · ${{ on_premises: "your premises", nigeria: "Nigeria", outside: "outside Nigeria" }[x.location]}${x.restore ? " · real details put back in answers for trusted agents" : ""}` })),
+        CAN.manage ? h("button", { class: "btn danger small", type: "button", onclick: async () => { if (!confirm(`Remove ${x.name}?`)) return; await api(`/api/vault/destinations/${x.id}`, { method: "DELETE" }); render(); } }, "Remove") : null)))
+        : h("p", { class: "muted", text: "None yet." }),
+      CAN.manage ? h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: newDestination }, "Add an outside service")) : null);
+
+    const agents = h("div", { class: "card mt" }, h("h2", { text: "Agents with Vault access" }),
+      d.agents.filter((a) => a.vault !== "none").length ? h("div", { class: "rows" }, d.agents.filter((a) => a.vault !== "none").map((a) => h("div", { class: "row click", onclick: () => openAgent(a.id) }, h("div", { class: "grow" }, h("div", { class: "t", text: a.name }), h("div", { class: "m", text: (VAULT.find((x) => x[0] === a.vault) || [])[1] })))))
+        : h("p", { class: "muted", text: "None yet. Open an agent on the Agents page and choose its Vault access." }));
+
+    const code = h("div", { class: "card mt" }, h("h2", { text: "For developers" }),
+      codeBlock(`# Swap customer details for tokens
+curl ${base}/vault/tokenize \
+  -H "Authorization: Bearer $OBEYME_AGENT_KEY" -H "Content-Type: application/json" \
+  -d '{"data": {"full_name": "Chiamaka Eze", "bvn": "22987654321"}, "fields": {"full_name": "name"}}'
+
+# Send to an outside service, tokenized on the way
+curl ${base}/vault/forward/crm \
+  -H "Authorization: Bearer $OBEYME_AGENT_KEY" -H "Content-Type: application/json" \
+  -d '{"data": {"full_name": "Chiamaka Eze", "phone": "08031234567"}, "fields": {"full_name": "name"}}'
+
+# Turn tokens back (trusted agents only)
+curl ${base}/vault/detokenize \
+  -H "Authorization: Bearer $OBEYME_AGENT_KEY" -H "Content-Type: application/json" \
+  -d '{"text": "Call 09901234567 about BVN 99123456789"}'`),
+      h("p", { class: "small muted mt", text: "Tokens keep their shape: BVN and NIN become 11 digits starting 99, account numbers 10 digits starting 99, phones 0990…, cards keep their last four digits but never pass the card check, emails end in @token.invalid, names become NAME-K7Q2M9XA. Use \"fields\" for values the Vault can't recognise alone, like names." }));
+
+    shell(h("div", {}, intro, tryCard, dests, agents, code), "Vault", "Customer details stay sealed in Nigeria. Outside services get tokens that look real but are worthless anywhere else.");
+  }
+  function newDestination() {
+    const f = submitter(h("form", { class: "f" },
+      field("Name", input("name", { required: true, placeholder: "crm" }), "Agents send to /v1/vault/forward/<name>."),
+      field("Address", input("url", { required: true, placeholder: "https://api.yourcrm.com/v1/contacts" })),
+      field("Where it runs", select("location", [["outside", "Outside Nigeria"], ["nigeria", "In Nigeria"], ["on_premises", "On your own premises"]], "outside")),
+      field("Login header (optional)", input("header", { placeholder: "Authorization: Bearer sk_live_..." }), "Kept sealed. ObeyMe adds it to each request, so agents never see it."),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "restore", value: "1" }), "Put real details back in its answers, for agents allowed to turn tokens back"),
+      h("button", { class: "btn", type: "submit" }, "Add")), async (b) => {
+      const headers = {};
+      const m = /^\s*([A-Za-z0-9-]+)\s*:\s*(.+)$/.exec(b.header || "");
+      if (b.header && !m) throw new Error("Write the header as Name: value, like Authorization: Bearer sk_live_...");
+      if (m) headers[m[1]] = m[2].trim();
+      await api("/api/vault/destinations", { method: "POST", body: { name: b.name, url: b.url, location: b.location, headers, restore: !!b.restore } });
+      toast("Added."); dr.close(); render();
+    });
+    const dr = drawer(h("h2", { text: "Add an outside service" }), h("div", { class: "mt" }, f));
   }
 
   // ---------- receipts ----------
@@ -1054,7 +1133,7 @@
   }
 
   // ---------- routing ----------
-  const VIEWS = { overview, ask: askView, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
+  const VIEWS = { overview, ask: askView, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, vault: vaultView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; LIC = o.licence; }

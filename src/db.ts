@@ -181,6 +181,18 @@ const MIGRATIONS: string[] = [
 
   // 9: agents that mask details with placeholders and put them back in the answer (sensitive = 'redact' with restore = 1).
   `ALTER TABLE agents ADD COLUMN restore INTEGER NOT NULL DEFAULT 0;`,
+
+  // 10: the Vault. Real identifiers sealed here; other systems get tokens. Destinations are outside services
+  // that receive tokenized data through ObeyMe. Each agent's Vault access: none, tokenize, or tokenize and detokenize.
+  `CREATE TABLE vault_tokens (
+     token TEXT PRIMARY KEY, kind TEXT NOT NULL, finger TEXT NOT NULL UNIQUE, sealed TEXT NOT NULL,
+     created_at TEXT NOT NULL, last_used_at TEXT
+   );
+   CREATE TABLE vault_destinations (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, url TEXT NOT NULL, location TEXT NOT NULL,
+     headers TEXT NOT NULL DEFAULT '', restore INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+   );
+   ALTER TABLE agents ADD COLUMN vault TEXT NOT NULL DEFAULT 'none';`,
 ];
 
 function migrate(d: DatabaseSync): void {

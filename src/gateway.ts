@@ -10,6 +10,9 @@
  *   POST /v1/delegations            pass narrower authority to another agent, for a limited time
  *   DELETE /v1/delegations/:id      take it back
  *   GET  /v1/receipts/:id           a receipt about this agent
+ *   POST /v1/vault/tokenize         replace identifiers with tokens; the real values stay in this ObeyMe (vault.ts)
+ *   POST /v1/vault/detokenize       tokens back to real values, for agents allowed to
+ *   POST /v1/vault/forward/:name    send JSON to a registered outside service, tokenized on the way
  *
  * Every answer carries X-ObeyMe-Receipt: the id of its Sovereignty Receipt.
  * A streamed answer gets the id in its first header; the receipt is written when the answer ends.
@@ -28,6 +31,7 @@ import * as install from "./location.ts";
 import { request as requestAction, action, createDelegation, revokeDelegation, killed } from "./actions.ts";
 import * as licence from "./licence.ts";
 import * as shield from "./shield.ts";
+import * as vault from "./vault.ts";
 
 const perAgent = limiter(Number(process.env.OBEYME_AGENT_RPM) || 120, 60_000);
 // Wrong keys from one address: after 30 in 10 minutes, that address is refused for a while.
@@ -311,6 +315,7 @@ export async function gateway(req: IncomingMessage, res: ServerResponse, path: s
       }
       return json(res, 200, { object: "list", data: [...seen.values()], agent: { name: a.name, level: a.level } }), true;
     }
+    if (path.startsWith("/v1/vault/")) return await vault.handle(req, res, a, path, method, sensitiveWords());
     if (method === "POST" && path === "/v1/chat/completions") return await routed(req, res, a, "chat"), true;
     if (method === "POST" && path === "/v1/embeddings") return await routed(req, res, a, "embeddings"), true;
     if (method === "POST" && path === "/v1/actions") {

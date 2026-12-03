@@ -103,9 +103,11 @@ export const removeModel = (mid: string) => db.prepare("DELETE FROM models WHERE
 
 // ---------------- agents ----------------
 export type AgentStatus = "active" | "paused" | "revoked";
-export interface Agent { id: string; name: string; ownerId: string; ownerName: string; department: string; purpose: string; level: number; status: AgentStatus; keyHint: string | null; sensitive: "block" | "redact" | "mask"; models: string[]; dailyLimit: number; createdAt: string; revokedAt: string | null; lastUsedAt: string | null }
+/** What an agent may do with the Vault: nothing, turn identifiers into tokens, or also turn tokens back. */
+export type VaultAccess = "none" | "tokenize" | "detokenize";
+export interface Agent { id: string; name: string; ownerId: string; ownerName: string; department: string; purpose: string; level: number; status: AgentStatus; keyHint: string | null; sensitive: "block" | "redact" | "mask"; vault: VaultAccess; models: string[]; dailyLimit: number; createdAt: string; revokedAt: string | null; lastUsedAt: string | null }
 const AGENT_SQL = "SELECT a.*, u.name AS owner_name FROM agents a JOIN users u ON u.id = a.owner_id";
-const toAgent = (r: any): Agent => ({ id: r.id, name: r.name, ownerId: r.owner_id, ownerName: r.owner_name, department: r.department, purpose: r.purpose, level: r.level, status: r.status, keyHint: r.key_hint, sensitive: r.sensitive === "redact" && r.restore ? "mask" : r.sensitive, models: JSON.parse(r.models), dailyLimit: r.daily_limit, createdAt: r.created_at, revokedAt: r.revoked_at, lastUsedAt: r.last_used_at });
+const toAgent = (r: any): Agent => ({ id: r.id, name: r.name, ownerId: r.owner_id, ownerName: r.owner_name, department: r.department, purpose: r.purpose, level: r.level, status: r.status, keyHint: r.key_hint, sensitive: r.sensitive === "redact" && r.restore ? "mask" : r.sensitive, vault: (["tokenize", "detokenize"].includes(r.vault) ? r.vault : "none") as VaultAccess, models: JSON.parse(r.models), dailyLimit: r.daily_limit, createdAt: r.created_at, revokedAt: r.revoked_at, lastUsedAt: r.last_used_at });
 export const agents = (): Agent[] => (db.prepare(`${AGENT_SQL} ORDER BY a.created_at DESC`).all() as any[]).map(toAgent);
 export const agent = (aid: string): Agent | null => { const r = db.prepare(`${AGENT_SQL} WHERE a.id = ?`).get(aid); return r ? toAgent(r) : null; };
 export function agentByKey(key: string): Agent | null {
@@ -125,7 +127,9 @@ function agentFields(b: any, existing?: Agent) {
   const sensitive: Agent["sensitive"] = want === "mask" ? "mask" : want === "redact" ? "redact" : "block";
   const mods = Array.isArray(b.models ?? existing?.models) ? (b.models ?? existing?.models).map((m: unknown) => clean(m, 60)).filter(Boolean).slice(0, 50) : [];
   const dailyLimit = Math.max(1, Math.min(1_000_000, Math.floor(Number(b.dailyLimit ?? existing?.dailyLimit ?? 1000)) || 1000));
-  return { name, ownerId: owner.id as string, department: clean(b.department ?? existing?.department ?? "", 60), purpose: clean(b.purpose ?? existing?.purpose ?? "", 300), level: lv, sensitive, models: mods, dailyLimit };
+  const wantVault = b.vault ?? existing?.vault ?? "none";
+  const vault: VaultAccess = wantVault === "detokenize" ? "detokenize" : wantVault === "tokenize" ? "tokenize" : "none";
+  return { name, ownerId: owner.id as string, department: clean(b.department ?? existing?.department ?? "", 60), purpose: clean(b.purpose ?? existing?.purpose ?? "", 300), level: lv, sensitive, vault, models: mods, dailyLimit };
 }
 
 /** A new agent and its key (shown once). */
@@ -134,15 +138,15 @@ export function createAgent(b: any): { agent: Agent; key: string } {
   const f = agentFields(b);
   if (db.prepare("SELECT 1 FROM agents WHERE name = ?").get(f.name)) throw new HttpError(409, "There is already an agent with that name.", "exists");
   const aid = newId("agt"), key = token("om_agent_");
-  db.prepare("INSERT INTO agents (id, name, owner_id, department, purpose, level, status, key_hash, key_hint, sensitive, restore, models, daily_limit, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)")
-    .run(aid, f.name, f.ownerId, f.department, f.purpose, f.level, sha256(key), key.slice(-4), f.sensitive === "block" ? "block" : "redact", f.sensitive === "mask" ? 1 : 0, JSON.stringify(f.models), f.dailyLimit, now());
+  db.prepare("INSERT INTO agents (id, name, owner_id, department, purpose, level, status, key_hash, key_hint, sensitive, restore, vault, models, daily_limit, created_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(aid, f.name, f.ownerId, f.department, f.purpose, f.level, sha256(key), key.slice(-4), f.sensitive === "block" ? "block" : "redact", f.sensitive === "mask" ? 1 : 0, f.vault, JSON.stringify(f.models), f.dailyLimit, now());
   return { agent: agent(aid)!, key };
 }
 export function updateAgent(a: Agent, b: any): Agent {
   if (a.status === "revoked") throw new HttpError(409, "A revoked agent cannot be changed. Register a new one.", "revoked");
   const f = agentFields(b, a);
   if (f.name !== a.name && db.prepare("SELECT 1 FROM agents WHERE name = ? AND id <> ?").get(f.name, a.id)) throw new HttpError(409, "There is already an agent with that name.", "exists");
-  db.prepare("UPDATE agents SET name = ?, owner_id = ?, department = ?, purpose = ?, level = ?, sensitive = ?, restore = ?, models = ?, daily_limit = ? WHERE id = ?").run(f.name, f.ownerId, f.department, f.purpose, f.level, f.sensitive === "block" ? "block" : "redact", f.sensitive === "mask" ? 1 : 0, JSON.stringify(f.models), f.dailyLimit, a.id);
+  db.prepare("UPDATE agents SET name = ?, owner_id = ?, department = ?, purpose = ?, level = ?, sensitive = ?, restore = ?, vault = ?, models = ?, daily_limit = ? WHERE id = ?").run(f.name, f.ownerId, f.department, f.purpose, f.level, f.sensitive === "block" ? "block" : "redact", f.sensitive === "mask" ? 1 : 0, f.vault, JSON.stringify(f.models), f.dailyLimit, a.id);
   return agent(a.id)!;
 }
 /** Pause, resume or revoke. Revoking is permanent: the key is destroyed and its delegations end. */

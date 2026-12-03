@@ -480,3 +480,5 @@ footer.sov .motto p { font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .typing i { animation: none; } }
 .routes { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12.5px; color: var(--muted); }
 .routes b { color: var(--ink2); font-weight: 600; }
+.amber-text { color: var(--amber); }
+pre.wrap { white-space: pre-wrap; word-break: break-word; }

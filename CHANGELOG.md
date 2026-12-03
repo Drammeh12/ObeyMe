@@ -2,6 +2,13 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.10.0, 3 December 2026
+- The Vault (tokenization, for data sovereignty): keep customers' identifiers sealed in Nigeria and still use software that runs abroad. Every BVN, NIN, card, account number, phone, email and listed name is swapped for a token that keeps its shape (BVN and NIN 11 digits starting 99, phones 0990..., cards keep their last four digits but never pass the card check, emails end in @token.invalid, names become NAME-K7Q2M9XA). The same value always gets the same token, so other systems can still count and match.
+- Agents use POST /v1/vault/tokenize and /v1/vault/detokenize with their key. Turning tokens back needs its own permission, set per agent, and each time writes a signed receipt.
+- Outside services: an administrator registers a CRM, support desk or analytics address with its login header (sealed). Agents send JSON to /v1/vault/forward/<name>; ObeyMe tokenizes it on the way out, adds the login, and can put real details back in the answer for trusted agents.
+- An ObeyMe running outside Nigeria refuses to keep Level 3 values in its Vault, and says why.
+- A Vault page in the console: what is kept, a try-it box, outside services and which agents have access.
+
 ## 0.9.4, 2 December 2026
 - Masking (data anonymisation): an agent can be set to mask. Before a request goes to an AI that may not receive its level, each BVN, NIN, card, account, phone number, email address and listed name becomes a placeholder such as [CUSTOMER_1] or [ACCOUNT_1]; the same value always gets the same placeholder. When the answer comes back, ObeyMe puts the real details back. The AI abroad does the work without ever seeing who the customer is. The real values stay in memory for that one request and are never stored; receipts only count what was masked.
 - Sensitive names: in Settings, an organisation lists its own sensitive names (customers, companies, projects, people). They count as Level 2, are masked or hidden like identifiers, and the list is sealed with the master key.

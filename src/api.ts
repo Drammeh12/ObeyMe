@@ -18,6 +18,7 @@ import * as readiness from "./readiness.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
 import { chatAs, sensitiveWords } from "./gateway.ts";
+import * as vault from "./vault.ts";
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -347,6 +348,35 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     }
 
     // ---------- tools ----------
+    // ---------- the Vault ----------
+    if (path === "/api/vault" && method === "GET") {
+      return json(res, 200, { ...vault.stats(), destinations: vault.destinations(), agents: reg.agents().filter((a) => a.status !== "revoked").map((a) => ({ id: a.id, name: a.name, vault: a.vault })) }), true;
+    }
+    if (path === "/api/vault/try" && method === "POST") {
+      need(w, "manage");
+      const t = String((await readJson(req)).text ?? "");
+      if (!t.trim()) throw new HttpError(400, "Type some text with a BVN, phone number, email or a name from your sensitive list.", "empty");
+      const out = vault.tryText(t, sensitiveWords());
+      const total = out.found.reduce((s, f) => s + f.count, 0);
+      record(w, "vault.try", `Tried the Vault: ${total} identifier${total === 1 ? "" : "s"} replaced with tokens (${out.fresh} new).`, { found: out.found });
+      return json(res, 200, out), true;
+    }
+    if (path === "/api/vault/destinations" && method === "POST") {
+      need(w, "manage");
+      const b = await readJson(req);
+      await guardUrl(String(b.url ?? ""), "Destination address");
+      const d = vault.addDestination(b);
+      record(w, "vault.destination-added", `Added Vault destination ${d.name} (${reg.LOCATION_TEXT[d.location]}): data sent there is tokenized first.`, { destination: d.id, url: d.url });
+      return json(res, 201, { destination: d }), true;
+    }
+    const vd = path.match(/^\/api\/vault\/destinations\/(vdst_[0-9a-f]{20})$/);
+    if (vd && method === "DELETE") {
+      need(w, "manage");
+      if (!vault.removeDestination(vd[1])) throw new HttpError(404, "No such destination.", "not_found");
+      record(w, "vault.destination-removed", "Removed a Vault destination.", { destination: vd[1] });
+      return json(res, 200, { ok: true }), true;
+    }
+
     if (path === "/api/tools" && method === "GET") return json(res, 200, { tools: reg.tools() }), true;
     if (path === "/api/tools/practice" && method === "POST") {
       need(w, "manage");
