@@ -140,6 +140,54 @@
         },
       },
       {
+        title: "Ask ObeyMe",
+        pose: "point",
+        say: "Staff can also chat with AI right inside ObeyMe, the way they would with ChatGPT or Gemini. They choose the agent they work as, ask a question, and even attach a document. ObeyMe reads every word first, so the same rules apply: the answer says which AI answered and where it ran.",
+        async build(screen, api) {
+          const q = el("div", { class: "ls-mono" });
+          const l = log();
+          screen.append(bar("Ask ObeyMe", "Loan Assistant"), body(el("div", { class: "ls-p", text: "Message your AI" }), q, l));
+          await api.wait(600);
+          await api.type(q, "Summarise our new loan policy in 3 points", 40);
+          await api.wait(400);
+          for (const [c, t] of [["run", "Level 1: open data"], ["ok", "Answered by Groq, outside Nigeria"], ["ok", "1. Faster approval  2. Lower rates  3. New checks"]]) {
+            l.append(line(c, t));
+            await api.wait(650);
+          }
+        },
+      },
+      {
+        title: "Masking",
+        pose: "think",
+        say: "Sometimes the best AI is abroad, but the question mentions a customer. With masking, ObeyMe swaps the customer's name, BVN and account for placeholders like CUSTOMER one before the question leaves. The AI abroad does the work without knowing who the customer is. When the answer comes back, ObeyMe puts the real details back in.",
+        async build(screen, api) {
+          const l = log();
+          screen.append(bar("Masking"), body(el("div", { class: "ls-h", text: "What staff typed" }), el("div", { class: "ls-mono", text: "Draft a reminder to Ade Stores, account 0123456789" }), l));
+          await api.wait(700);
+          for (const [c, t] of [["run", "Sent abroad: Draft a reminder to [CUSTOMER_1], account [ACCOUNT_1]"], ["ok", "AI abroad answered with [CUSTOMER_1]"], ["ok", "Shown to staff: Dear Ade Stores…"], ["ok", "The real name never left Nigeria"]]) {
+            l.append(line(c, t));
+            await api.wait(700);
+          }
+        },
+      },
+      {
+        title: "The Vault",
+        pose: "point",
+        say: "The Vault goes further, for all your software, not just AI. Your CRM or support desk may run abroad. Send data to it through the Vault, and every BVN, phone, email and name becomes a token that looks the same, so the software still works. The real details stay sealed in Nigeria. Only systems you trust can turn a token back, and each time, a receipt is signed.",
+        async build(screen, api) {
+          const l = log();
+          screen.append(bar("Vault", "CRM abroad"), body(el("div", { class: "ls-h", text: "New customer for the CRM" }), el("div", { class: "ls-mono", text: "Chiamaka Eze · BVN 22987654321 · 0803 123 4567" }), l));
+          await api.wait(700);
+          for (const [c, t] of [["run", "Swapping customer details for tokens"], ["ok", "CRM receives: NAME-K7Q2M9XA · BVN 99412873560 · 0990 418 2273"], ["ok", "Real details sealed in Nigeria"], ["ok", "Receipt signed"]]) {
+            l.append(line(c, t));
+            await api.wait(700);
+          }
+          const t = hidden(el("div", { class: "ls-toast", text: "Use any software. Keep your customers' data at home." }));
+          screen.querySelector(".ls-body").append(t);
+          await api.reveal(t);
+        },
+      },
+      {
         title: "Maker-checker for agents",
         pose: "think",
         say: "Agents can also act, like moving money. Banks already work with maker-checker, so ObeyMe does too. The Loan Assistant asks to pay two and a half million naira. That is above what it may do alone, so it waits for a person. Amaka is responsible for the agent, so she cannot approve it. Another approver does.",
