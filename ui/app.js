@@ -92,6 +92,12 @@
   // ---------- the sovereignty statement, on every screen ----------
   function footer() {
     if (!STATE || !STATE.installation) return null;
+    // Version, company and links on Overview and Settings only; every other page shows the data promise.
+    if (VIEW !== "overview" && VIEW !== "settings") {
+      return h("footer", { class: "sov" },
+        h("p", { class: "promise", text: "Your data is encrypted, and ObeyMe is built to follow the rules of the NDPC, NITDA and the Central Bank of Nigeria." }),
+        motto());
+    }
     return h("footer", { class: "sov" },
       h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "#location", text: "Location" }), h("a", { href: "/nitda", text: "The rules" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })),
       motto());

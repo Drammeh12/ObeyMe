@@ -487,3 +487,4 @@ footer.sov .motto p { font-size: 14px; }
 .routes b { color: var(--ink2); font-weight: 600; }
 .amber-text { color: var(--amber); }
 pre.wrap { white-space: pre-wrap; word-break: break-word; }
+footer.sov .promise { color: var(--ink2); }
