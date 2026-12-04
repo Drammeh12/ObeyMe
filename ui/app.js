@@ -417,7 +417,7 @@
       h("div", { class: "grid g2 mt" },
         h("div", { class: "card" }, h("h2", { text: "Send requests to your own server" }),
           h("p", { class: "sub", text: "Keep using this ObeyMe, and have it send your AI requests straight to a model on your own server or in your Nigerian data centre. Nothing goes anywhere else." }),
-          CAN.manage ? h("a", { class: "btn", href: "#providers" }, "Add your own server") : h("p", { class: "small muted", text: "An owner or admin can add it." })),
+          CAN.manage ? h("button", { class: "btn", type: "button", onclick: () => { OWN_SERVER = true; location.hash = "#providers"; } }, "Add your own server") : h("p", { class: "small muted", text: "An owner or admin can add it." })),
         h("div", { class: "card" }, h("h2", { text: "Run ObeyMe on your own servers" }),
           h("p", { class: "sub", text: "Install your own ObeyMe on your servers or in Nigeria, with its own AI model. Then your accounts, agents and receipts are stored there too." }),
           h("a", { class: "btn ghost", href: "https://github.com/Drammeh12/ObeyMe/blob/main/docs/INSTALL-NIGERIA.md", target: "_blank", rel: "noopener" }, "How to install it")))),
@@ -504,6 +504,7 @@
   }
 
   // ---------- providers ----------
+  let OWN_SERVER = false; // set by "Add your own server" on the Location page
   async function providersView() {
     const d = await api("/api/providers");
     const locText = { on_premises: "On your premises", nigeria: "In Nigeria", outside: "Outside Nigeria" };
@@ -517,9 +518,10 @@
     const models = aliases.length ? h("div", { class: "rows" }, aliases.map((al) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: al }), h("div", { class: "m", text: d.models.filter((m) => m.alias === al).map((m) => `${m.priority}. ${byId[m.providerId]?.name} (${m.upstream}, up to L${byId[m.providerId]?.maxLevel})`).join("  then  ") })),
       CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async () => { if (!confirm(`Remove ${al} from every provider?`)) return; for (const m of d.models.filter((x) => x.alias === al)) await api(`/api/models/${m.id}`, { method: "DELETE" }); render(); } }, "Remove") : null))) : h("div", { class: "empty" }, "No models yet. Add a provider, then the models agents may ask for.");
     shell(h("div", {}, list, h("div", { class: "top mt" }, h("div", {}, h("h2", { text: "Models agents can use" }), h("p", { text: "Agents ask for a model by its name here. ObeyMe tries the providers in order and skips any that may not receive the request's data level." })), CAN.manage && d.providers.length ? h("button", { class: "btn ghost", type: "button", onclick: () => newModel(d.providers) }, "Add a model") : null), models),
-      "AI providers", "Where your AI models run, and the highest data level each may receive.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: newProvider }, "Add a provider") : null);
+      "AI providers", "Where your AI models run, and the highest data level each may receive.", CAN.manage ? h("button", { class: "btn", type: "button", onclick: () => newProvider() }, "Add a provider") : null);
+    if (OWN_SERVER && CAN.manage) { OWN_SERVER = false; newProvider(true); }
   }
-  function newProvider() {
+  function newProvider(own = false) {
     const loc = select("location", [["on_premises", "On our own premises"], ["nigeria", "In a data centre in Nigeria"], ["outside", "Outside Nigeria"]], "on_premises");
     const level = select("maxLevel", Object.entries(LEVELS), 4);
     const ref = field("NITDA authorisation reference", input("authorisationRef", { placeholder: "Needed for Level 2 outside Nigeria" }));
@@ -529,7 +531,14 @@
       field("API key", input("apiKey", { type: "password", autocomplete: "off" }), "Sealed on this server and never shown again. Leave empty if it needs none."),
       field("Highest data level it may receive", level, "Outside Nigeria: Level 1, or Level 2 with NITDA's authorisation."), ref,
       h("button", { class: "btn", type: "submit" }, "Add provider")), async (b) => { await api("/api/providers", { method: "POST", body: { ...b, maxLevel: Number(b.maxLevel) } }); dr.close(); toast("Provider added."); render(); });
-    const dr = drawer(h("h2", { text: "Add an AI provider" }), h("div", { class: "mt" }, f));
+    const guide = own ? h("div", { class: "card mt" },
+      h("p", { class: "sub", text: "Your own server is a computer in your building or in a Nigerian data centre that runs an open AI model, such as Llama, Qwen or gpt-oss. Customer data sent to it never leaves your control, so it may receive every level." }),
+      h("ol", { class: "small" },
+        h("li", {}, "On that computer, install Ollama (ollama.com) or vLLM, and start a model, for example: ollama run llama3.1"),
+        h("li", {}, "Make it reachable from this ObeyMe, over your private network or a secure address."),
+        h("li", {}, "Below, enter its address, for example http://10.0.0.5:11434/v1 for Ollama, and keep Level 4."),
+        h("li", {}, "Then, under Models, add your model name on this provider, so sensitive requests go here."))) : null;
+    const dr = drawer(h("h2", { text: own ? "Add your own server" : "Add an AI provider" }), guide, h("div", { class: "mt" }, f));
   }
   function newModel(ps) {
     const f = submitter(h("form", { class: "f" }, field("Name agents use", input("alias", { required: true, placeholder: "assistant" }), "Agents send this as the model name."), field("Provider", select("providerId", ps.map((p) => [p.id, `${p.name} (up to L${p.maxLevel})`]))),
