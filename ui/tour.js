@@ -36,7 +36,7 @@
       {
         title: "Create your account",
         pose: "point",
-        say: "Getting started is simple. On the sign-in page, tap Create an account, and enter your name, your email and a password. Turn on two-step login with your phone. Then add your company: its name and business email. ObeyMe gives you two company keys, shown only once, each usable by just one person.",
+        say: "Getting started is simple. On the sign-in page, tap Create an account, and enter your name, your email and a password. Turn on two-step login with your phone. Passwords found in data breaches are refused, so choose your own. Then add your company: its name and business email. ObeyMe gives you two company keys, shown only once, each usable by just one person.",
         async build(screen, api) {
           const name = field("Your name"), email = field("Your email"), pw = field("Password");
           const go = btn("Create account");
@@ -236,6 +236,16 @@
             l.append(line(c, t));
             await api.wait(650);
           }
+        },
+      },
+      {
+        title: "Shielded by Lucent Shield",
+        pose: "think",
+        say: "ObeyMe itself is protected by Lucent Shield on Bash Cloud. Passwords found in data breaches are refused. If someone attacks ObeyMe, the first and second attempts get a warning. The third locks their browser out, switches their account off and signs them out everywhere, or pauses the agent whose key was used, with a signed receipt. Attack tools and bots are locked out at once, and pasting attack code into a field is refused. An owner or admin can restore a person or resume an agent.",
+        async build(screen, api) {
+          const items = ["⚠ Attack 1 and 2: a warning", "⛔ Attack 3: browser and account locked out", "⏸ Agent key used in an attack: agent paused", "🧾 A signed receipt for every lock-out", "🔑 Leaked passwords refused"].map((t) => hidden(el("div", { class: "ls-p", text: t })));
+          screen.append(bar("Security"), body(...items));
+          for (const i of items) { await api.wait(250); await api.reveal(i); }
         },
       },
       {

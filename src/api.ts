@@ -19,6 +19,9 @@ import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
 import { chatAs, sensitiveWords } from "./gateway.ts";
 import * as vault from "./vault.ts";
+import { leakedPassword, LEAKED } from "./pwned.ts";
+/** Passwords found in data breaches are refused (checked privately; see pwned.ts). */
+async function refuseLeaked(p: unknown): Promise<void> { const n = await leakedPassword(String(p ?? "")); if (n) throw new HttpError(400, LEAKED(n), "leaked_password"); }
 import { readFileSync } from "node:fs";
 import { VERSION } from "./version.ts";
 
@@ -105,6 +108,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const b = await readJson(req);
       if (b.company !== undefined && !auth.needsSetup() && !HOSTED) throw new HttpError(409, "This installation already has an owner.", "already_set_up");
       if (b.company !== undefined) { if (String(b.company ?? "").trim().length < 2) throw new HttpError(400, "Enter your company's name.", "bad_company"); if (!auth.validEmail(String(b.companyEmail || b.email || "").trim())) throw new HttpError(400, "Enter your company's business email.", "bad_company_email"); }
+      await refuseLeaked(b.password);
       const register = (code: string) => {
         const u = auth.createOwner(code, String(b.email ?? ""), String(b.name ?? ""), String(b.password ?? ""));
         const o = b.company !== undefined ? auth.setOrg(String(b.company), String(b.companyEmail || b.email)) : null;
@@ -155,6 +159,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const email = clean(b.email, 254).toLowerCase();
       if (!loginLimit(`invite:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       let r;
+      await refuseLeaked(b.password);
       try { r = auth.acceptInvite(String(b.token ?? ""), email, String(b.code ?? ""), String(b.password ?? ""), ip, String(b.name ?? "")); }
       catch (e) { if (e instanceof HttpError && (e.code === "bad_invite_code" || e.code === "invite_cancelled")) shield.loginFailed(ip, email); throw e; }
       issue({ kind: "admin.member-joined", decision: "RECORD", reason: `${r.user.name} accepted an invitation as ${r.user.role}.`, policy: "administration", actor: { id: r.user.id, email: r.user.email } });
@@ -166,6 +171,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const email = clean(b.email, 254).toLowerCase();
       if (!loginLimit(`join:${ip}`) || !loginLimit(`join:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       try {
+        await refuseLeaked(b.password);
         const r = auth.requestToJoin(email, String(b.name ?? ""), String(b.password ?? ""), String(b.key ?? ""));
         issue({ kind: "admin.join-requested", decision: "RECORD", reason: `${email} asked to join with a company key; the key was used up and the request waits for an owner or admin.`, policy: "administration", actor: { id: r.request.id, email } });
         return json(res, 201, { requestToken: r.token, status: "pending" }), true;
@@ -187,6 +193,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const rLocked = auth.lockedFor("reset", email);
       if (rLocked) throw new HttpError(423, `Too many wrong attempts. Try again in ${rLocked} minute${rLocked === 1 ? "" : "s"}, or ask your company's owner or admin for a reset link.`, "locked");
       try {
+        await refuseLeaked(b.password);
         const u = auth.resetWithCodes(email, String(b.code ?? ""), String(b.recovery ?? ""), String(b.password ?? ""));
         auth.clearFails("reset", email); auth.clearFails("login", email);
         issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} reset their password with their authenticator and a recovery code; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
@@ -199,6 +206,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (method === "POST" && path === "/api/password/reset") {
       if (!loginLimit(`resetlink:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       const b = await readJson(req);
+      await refuseLeaked(b.password);
       const u = auth.useResetLink(String(b.token ?? ""), String(b.password ?? ""), String(b.code ?? ""));
       auth.clearFails("login", u.email);
       issue({ kind: "admin.password-reset", decision: "RECORD", reason: `${u.name} set a new password with a reset link; all their sessions were ended.`, policy: "administration", actor: { id: u.id, email: u.email } });
@@ -228,6 +236,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (method === "POST" && path === "/api/password") {
       const b = await readJson(req);
       if (!loginLimit(`password:${w.user.id}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      await refuseLeaked(b.password);
       auth.changePassword(w.user, String(b.current ?? ""), String(b.password ?? ""), s.tokenHash);
       record(w, "admin.password-changed", `${w.user.name} changed their password; their other sessions were ended.`);
       return json(res, 200, { ok: true }), true;
