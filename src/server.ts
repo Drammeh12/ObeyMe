@@ -24,6 +24,7 @@ import { setupCode } from "./auth.ts";
 import { receiptPublicPem, receiptKeyId } from "./crypto.ts";
 import { expireOld } from "./actions.ts";
 import * as shield from "./shield.ts";
+import { lockout, LOCKOUT_PATH } from "./lockout.ts";
 import * as backup from "./backup.ts";
 import * as licence from "./licence.ts";
 
@@ -43,6 +44,7 @@ function staticFile(res: ServerResponse, path: string): void {
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? "/", "http://local");
   const path = url.pathname, method = req.method ?? "GET";
+  if (path === LOCKOUT_PATH) return lockout(req, res);
   // Hosted: an agent's key says which company it belongs to.
   if (HOSTED && (path === "/v1" || path.startsWith("/v1/"))) {
     const key = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim();
