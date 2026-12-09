@@ -238,7 +238,7 @@
         await api("/api/login/passkey", { method: "POST", body: { credential } });
         STATE = await api("/api/state"); boot();
       } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
-    } }, h("span", { "aria-hidden": "true", text: "\u{1F511}" }), " Sign in with fingerprint or face") : null;
+    } }, window.Passkey.icon(), "Sign in with fingerprint or face") : null;
     const ended = ENDED; ENDED = false;
     authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", h("div", {},
       ssoOn() ? [ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password")] : null,
@@ -341,7 +341,7 @@
           await api("/api/passkeys", { method: "POST", body: { credential, name: "My first passkey" } });
           authPage("Your account is protected", h("div", {}, h("p", { text: "From now on you sign in with your fingerprint, face or device PIN. Add a second passkey on another device in Settings, so losing one phone never locks you out." }), h("button", { class: "btn wide mt", type: "button", onclick: boot }, "Continue")));
         } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
-      } }, h("span", { "aria-hidden": "true", text: "\u{1F511}" }), " Use fingerprint or face"), pkErr,
+      } }, window.Passkey.icon(), "Use fingerprint or face"), pkErr,
       h("p", { class: "small muted", text: "Or set up an authenticator app:" })) : null;
     authPage("Turn on two-step login", submitter(h("form", { class: "f" }, quick,
       h("p", { text: "1. Install Google Authenticator or Microsoft Authenticator on your phone. 2. Tap + and scan this code. 3. Type the 6 digits it shows." }),
