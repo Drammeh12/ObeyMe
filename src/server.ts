@@ -21,7 +21,7 @@ import { seedLocalModel } from "./registry.ts";
 import { gateway } from "./gateway.ts";
 import { api } from "./api.ts";
 import { setupCode } from "./auth.ts";
-import { receiptPublicPem, receiptKeyId } from "./crypto.ts";
+import { receiptPublicPem, receiptKeyId, receiptPqPublic } from "./crypto.ts";
 import { expireOld } from "./actions.ts";
 import * as shield from "./shield.ts";
 import { lockout, LOCKOUT_PATH } from "./lockout.ts";
@@ -53,11 +53,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   } else if (await gateway(req, res, path, method)) return;
   if (await api(req, res, url, path, method)) return;
   if (path === "/health") return json(res, 200, { ok: true, version: VERSION });
+  if (path === "/.well-known/security.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }); res.end(`Contact: mailto:Saleem@bashcloud.io\nExpires: 2027-12-31T23:00:00.000Z\nPreferred-Languages: en\nPolicy: Please report security problems in ObeyMe privately to the address above. We reply within 72 hours and credit researchers who report in good faith.\n`); return; }
+  const receiptKeyDoc = () => ({ keyId: receiptKeyId(), algorithm: "Ed25519", publicKey: receiptPublicPem(), postQuantum: receiptPqPublic() ? { algorithm: "ML-DSA-65", standard: "FIPS 204", publicKey: receiptPqPublic() } : null });
   if (path === "/.well-known/obeyme-receipt-key" && HOSTED) {
     const sid = url.searchParams.get("company") || cookies(req).om_space || "main";
-    return inSpace(spaceExists(sid) ? sid : "main", () => json(res, 200, { keyId: receiptKeyId(), algorithm: "Ed25519", publicKey: receiptPublicPem() }, { "Cache-Control": "public, max-age=3600" }));
+    return inSpace(spaceExists(sid) ? sid : "main", () => json(res, 200, receiptKeyDoc(), { "Cache-Control": "public, max-age=3600" }));
   }
-  if (path === "/.well-known/obeyme-receipt-key") return json(res, 200, { keyId: receiptKeyId(), algorithm: "Ed25519", publicKey: receiptPublicPem() }, { "Cache-Control": "public, max-age=3600" });
+  if (path === "/.well-known/obeyme-receipt-key") return json(res, 200, receiptKeyDoc(), { "Cache-Control": "public, max-age=3600" });
   if (method !== "GET" && method !== "HEAD") return json(res, 405, { error: "Method not allowed." });
   return staticFile(res, path);
 }

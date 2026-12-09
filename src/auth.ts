@@ -15,7 +15,7 @@
 import { allowOneMore } from "./quota.ts";
 import { randomBytes } from "node:crypto";
 import { db, now, setting, setSetting, HOSTED, lookup, spaceId } from "./db.ts";
-import { hashPassword, checkPassword, sha256, token, id as newId, seal, open, sameText } from "./crypto.ts";
+import { hashPassword, checkPassword, passwordUpgradeDue, sha256, token, id as newId, seal, open, sameText } from "./crypto.ts";
 import { newTotpSecret, verifyCode, otpauthUri, newRecoveryCodes, hashRecovery } from "./totp.ts";
 import { HttpError } from "./http.ts";
 
@@ -142,6 +142,8 @@ export function login(email: string, password: string, code: string, ip: string)
   const r = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email).trim().toLowerCase()) as any;
   const ok = checkPassword(String(password), r?.pass_hash ?? null);
   if (!r || !ok || r.disabled) throw new HttpError(401, "Email or password is not right.", "bad_login");
+  // Older scrypt hash: replace it with Argon2id now that the password is known.
+  if (passwordUpgradeDue(r.pass_hash)) { try { db.prepare("UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?").run(hashPassword(String(password)), r.id, r.pass_hash); } catch { /* best effort */ } }
   // With company sign-in required, only owners keep a password, as the way in if the company login fails.
   if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button.", "sso_only");
   if (!r.totp_secret) return { token: startSession(r.id, ip, false), user: toUser(r), twoStep: false };

@@ -10,7 +10,9 @@
  *   is published so anyone can check a receipt without trusting this server.
  * - Passwords use scrypt; keys and tokens are stored only as SHA-256 hashes.
  */
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, scryptSync, timingSafeEqual, generateKeyPairSync, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scryptSync, timingSafeEqual, generateKeyPairSync, createPrivateKey, createPublicKey, sign as edSign, verify as edVerify, type KeyObject } from "node:crypto";
+import { ARGON2_AVAILABLE, argonHash, argonCheck, isArgon, argonUpgradeDue } from "./argon.ts";
+import { HybridSigner, PQ_AVAILABLE } from "./hybrid.ts";
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir, spaceCache } from "./db.ts";
@@ -88,8 +90,9 @@ export function sameText(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** scrypt with a per-password salt: "scrypt$N$salt$hash". */
+/** Argon2id when this runtime has it (Node 24.7+), else scrypt with a per-password salt: "scrypt$N$salt$hash". */
 export function hashPassword(password: string): string {
+  if (ARGON2_AVAILABLE) return argonHash(password);
   const salt = randomBytes(16);
   const hash = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 });
   return `scrypt$16384$${salt.toString("base64url")}$${hash.toString("base64url")}`;
@@ -97,15 +100,20 @@ export function hashPassword(password: string): string {
 export function checkPassword(password: string, stored: string | null): boolean {
   if (!stored) {
     // Spend the same time as a real check, so timing does not reveal which accounts exist.
-    scryptSync(password, "obeyme-no-user", 64, { N: 16384, r: 8, p: 1 });
+    if (ARGON2_AVAILABLE) argonCheck(password, DUMMY_ARGON!); else scryptSync(password, "obeyme-no-user", 64, { N: 16384, r: 8, p: 1 });
     return false;
   }
+  if (isArgon(stored)) return argonCheck(password, stored);
   const [alg, n, salt, hash] = stored.split("$");
   if (alg !== "scrypt") return false;
   const got = scryptSync(password, Buffer.from(salt, "base64url"), 64, { N: Number(n), r: 8, p: 1 });
   const want = Buffer.from(hash, "base64url");
   return got.length === want.length && timingSafeEqual(got, want);
 }
+
+const DUMMY_ARGON = ARGON2_AVAILABLE ? argonHash(randomBytes(12).toString("hex")) : null;
+/** An older (scrypt) hash, to be replaced with Argon2id at the next correct sign-in. */
+export const passwordUpgradeDue = (stored: string | null) => argonUpgradeDue(stored);
 
 function receiptPrivate(): KeyObject {
   const have = spaceCache().get("receipt") as KeyObject | undefined;
@@ -124,3 +132,31 @@ export const signReceipt = (hash: string) => edSign(null, Buffer.from(hash), rec
 export function verifyReceiptSignature(hash: string, signature: string, publicPem = receiptPublicPem()): boolean {
   try { return edVerify(null, Buffer.from(hash), createPublicKey(publicPem), Buffer.from(signature, "base64url")); } catch { return false; }
 }
+
+/* ----- post-quantum receipt signatures (ML-DSA-65, FIPS 204) -----
+ * The ML-DSA key is derived from the receipt key, so there is still one key to keep.
+ * Available on Node.js 24+; on older runtimes receipts carry Ed25519 only. */
+function receiptPq(): KeyObject | null {
+  if (!PQ_AVAILABLE) return null;
+  const have = spaceCache().get("receipt-pq") as KeyObject | undefined;
+  if (have) return have;
+  const raw = (receiptPrivate().export({ format: "der", type: "pkcs8" }) as Buffer).subarray(-32);
+  const seed = Buffer.from(hkdfSync("sha512", raw, Buffer.alloc(0), "obeyme receipt ml-dsa-65", 32));
+  const k = new HybridSigner(raw, seed).pq;
+  if (k) spaceCache().set("receipt-pq", k);
+  return k;
+}
+export const receiptPostQuantum = () => !!receiptPq();
+export function receiptPqPublic(): string | null {
+  const k = receiptPq();
+  return k ? (createPublicKey(k).export({ format: "der", type: "spki" }) as Buffer).toString("base64") : null;
+}
+export function signReceiptPq(hash: string): string | null {
+  const k = receiptPq();
+  return k ? edSign(null, Buffer.from(hash), k).toString("base64url") : null;
+}
+export function verifyReceiptPq(hash: string, signature: string, publicB64 = receiptPqPublic()): boolean {
+  if (!publicB64) return false;
+  try { return edVerify(null, Buffer.from(hash), createPublicKey({ key: Buffer.from(publicB64, "base64"), format: "der", type: "spki" }), Buffer.from(signature, "base64url")); } catch { return false; }
+}
+export { PQ_AVAILABLE };

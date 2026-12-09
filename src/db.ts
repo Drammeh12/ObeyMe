@@ -193,6 +193,9 @@ const MIGRATIONS: string[] = [
      headers TEXT NOT NULL DEFAULT '', restore INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
    );
    ALTER TABLE agents ADD COLUMN vault TEXT NOT NULL DEFAULT 'none';`,
+
+  // 11: receipts also carry a post-quantum signature (ML-DSA-65, FIPS 204) next to the Ed25519 one.
+  `ALTER TABLE receipts ADD COLUMN pq_signature TEXT;`,
 ];
 
 function migrate(d: DatabaseSync): void {

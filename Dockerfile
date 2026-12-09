@@ -1,5 +1,6 @@
-# ObeyMe: one small image, no outside packages (Node 22 only).
-FROM node:22-slim
+# ObeyMe: one small image, no outside packages (Node.js 24 built-ins only:
+# post-quantum receipt signatures with ML-DSA, Argon2id passwords).
+FROM node:24-slim
 WORKDIR /app
 COPY package.json ./
 COPY src ./src

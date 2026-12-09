@@ -17,7 +17,7 @@
  */
 import { db, tx, now } from "./db.ts";
 import * as install from "./location.ts";
-import { sha256, signReceipt, verifyReceiptSignature, receiptKeyId, receiptPublicPem, id as newId } from "./crypto.ts";
+import { sha256, signReceipt, verifyReceiptSignature, receiptKeyId, receiptPublicPem, signReceiptPq, verifyReceiptPq, receiptPqPublic, PQ_AVAILABLE, id as newId } from "./crypto.ts";
 
 export type Decision = "ALLOW" | "DENY" | "REQUIRE_APPROVAL" | "RESTRICT" | "ESCALATE" | "RECORD";
 
@@ -62,14 +62,15 @@ export function issue(input: ReceiptInput, presetId?: string): { id: string; seq
     const prev = last?.hash ?? GENESIS;
     const hash = sha256(prev + canonical(body));
     const signature = signReceipt(hash);
-    db.prepare("INSERT INTO receipts (seq, id, at, kind, agent_id, decision, body, prev_hash, hash, signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(seq, body.id, body.at, input.kind, input.agent?.id ?? null, input.decision, JSON.stringify(body), prev, hash, signature);
+    const pq = signReceiptPq(hash); // ML-DSA-65 on Node 24+
+    db.prepare("INSERT INTO receipts (seq, id, at, kind, agent_id, decision, body, prev_hash, hash, signature, pq_signature) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(seq, body.id, body.at, input.kind, input.agent?.id ?? null, input.decision, JSON.stringify(body), prev, hash, signature, pq);
     return { id: body.id, seq, hash };
   });
 }
 
-export interface StoredReceipt { seq: number; id: string; body: any; prev_hash: string; hash: string; signature: string }
-const parse = (r: any): StoredReceipt => ({ seq: r.seq, id: r.id, body: JSON.parse(r.body), prev_hash: r.prev_hash, hash: r.hash, signature: r.signature });
+export interface StoredReceipt { seq: number; id: string; body: any; prev_hash: string; hash: string; signature: string; pq_signature?: string | null }
+const parse = (r: any): StoredReceipt => ({ seq: r.seq, id: r.id, body: JSON.parse(r.body), prev_hash: r.prev_hash, hash: r.hash, signature: r.signature, pq_signature: r.pq_signature ?? null });
 
 export function get(receiptId: string): StoredReceipt | null {
   const r = db.prepare("SELECT * FROM receipts WHERE id = ?").get(receiptId);
@@ -88,17 +89,23 @@ export function list(q: { agent?: string; kind?: string; decision?: string; befo
 
 /** Checks one receipt: its hash matches its content and the signature is this installation's. */
 export function checkOne(r: StoredReceipt, publicPem = receiptPublicPem()): boolean {
-  return sha256(r.prev_hash + canonical(r.body)) === r.hash && verifyReceiptSignature(r.hash, r.signature, publicPem);
+  if (sha256(r.prev_hash + canonical(r.body)) !== r.hash || !verifyReceiptSignature(r.hash, r.signature, publicPem)) return false;
+  // A post-quantum signature, when present, must be right too (checked on runtimes that support ML-DSA).
+  if (r.pq_signature && PQ_AVAILABLE && !verifyReceiptPq(r.hash, r.pq_signature)) return false;
+  return true;
 }
 
 /** Walks the whole chain. */
 export function verifyChain(): { ok: boolean; count: number; problem?: string } {
-  let prev = GENESIS, count = 0;
+  let prev = GENESIS, count = 0, pqSince = 0;
   for (const raw of db.prepare("SELECT * FROM receipts ORDER BY seq").iterate() as Iterable<any>) {
     const r = parse(raw);
     count++;
     if (r.prev_hash !== prev) return { ok: false, count, problem: `Receipt ${r.seq} does not follow receipt ${r.seq - 1}.` };
     if (!checkOne(r)) return { ok: false, count, problem: `Receipt ${r.seq} was changed after it was written, or its signature is wrong.` };
+    // Once receipts are signed post-quantum, every later one must be too: a missing one means it was tampered with.
+    if (r.pq_signature) pqSince ||= r.seq;
+    else if (pqSince && PQ_AVAILABLE) return { ok: false, count, problem: `Receipt ${r.seq} is missing its post-quantum signature, though receipts since ${pqSince} have one.` };
     prev = r.hash;
   }
   return { ok: true, count };
@@ -107,5 +114,5 @@ export function verifyChain(): { ok: boolean; count: number; problem?: string } 
 /** Everything an auditor needs to check the receipts on their own computer. */
 export function exportAll(from = 1, to = Number.MAX_SAFE_INTEGER) {
   const rows = (db.prepare("SELECT * FROM receipts WHERE seq BETWEEN ? AND ? ORDER BY seq").all(from, to) as any[]).map(parse);
-  return { format: "obeyme-receipts/1", exportedAt: now(), publicKey: receiptPublicPem(), keyId: receiptKeyId(), receipts: rows };
+  return { format: "obeyme-receipts/1", exportedAt: now(), publicKey: receiptPublicPem(), keyId: receiptKeyId(), pqPublicKey: receiptPqPublic(), pqAlg: receiptPqPublic() ? "ML-DSA-65" : null, receipts: rows };
 }

@@ -314,6 +314,21 @@ test("ObeyMe end to end", async () => {
   const keyFile = join(om.dataDir, "key.pem");
   writeFileSync(keyFile, (await (await fetch(om.base + "/.well-known/obeyme-receipt-key")).json()).publicKey);
   assert.match(execFileSync(process.execPath, [join(ROOT, "scripts/verify-receipts.mjs"), file, keyFile], { encoding: "utf8" }), /^OK: \d+ receipts checked/);
+  // On Node.js 24+, receipts also carry a post-quantum (ML-DSA-65) signature, and dropping or faking one is caught.
+  const { PQ_AVAILABLE } = await import("../src/hybrid.ts");
+  if (PQ_AVAILABLE) {
+    assert.ok(expBody.pqPublicKey && expBody.receipts.every((r: any) => r.pq_signature), "every receipt is signed post-quantum");
+    assert.equal((await (await fetch(om.base + "/.well-known/obeyme-receipt-key")).json()).postQuantum.algorithm, "ML-DSA-65");
+    assert.match(execFileSync(process.execPath, [join(ROOT, "scripts/verify-receipts.mjs"), file, keyFile], { encoding: "utf8" }), /post-quantum \(ML-DSA-65\) signature/);
+    const noPq = JSON.parse(readFileSync(file, "utf8"));
+    noPq.receipts[5].pq_signature = null;
+    writeFileSync(file, JSON.stringify(noPq));
+    assert.throws(() => execFileSync(process.execPath, [join(ROOT, "scripts/verify-receipts.mjs"), file, keyFile], { stdio: "pipe" }), /missing its post-quantum signature/);
+    noPq.receipts[5].pq_signature = expBody.receipts[6].pq_signature;
+    writeFileSync(file, JSON.stringify(noPq));
+    assert.throws(() => execFileSync(process.execPath, [join(ROOT, "scripts/verify-receipts.mjs"), file, keyFile], { stdio: "pipe" }), /post-quantum signature that does not match/);
+    writeFileSync(file, JSON.stringify(expBody));
+  }
   const tampered = JSON.parse(readFileSync(file, "utf8"));
   tampered.receipts[3].body.reason = "Nothing happened here.";
   writeFileSync(file, JSON.stringify(tampered));
