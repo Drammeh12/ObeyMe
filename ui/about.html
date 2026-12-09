@@ -56,6 +56,7 @@
       <li><b>Pause, revoke, stop everything.</b> One tap stops an agent; one button stops all AI.</li>
       <li><b>Sovereignty Receipts.</b> Every decision is signed and linked to the one before, and an auditor can check them offline.</li>
       <li><b>Company sign-in.</b> Staff use the login they already have, with two-step login for everyone. Passwords found in data breaches are refused.</li>
+      <li><b>Sign in with your fingerprint or face.</b> Staff can sign in with a passkey: their fingerprint, face or device PIN. It counts as two-step login and only works on your ObeyMe's real address, so a fake sign-in page cannot steal it. Adding or removing one is recorded in a signed receipt.</li>
       <li><b>Receipts ready for quantum computers.</b> Every Sovereignty Receipt is signed twice: with Ed25519 and with ML-DSA-65, the post-quantum standard approved by NIST in 2024 (FIPS 204). A regulator can check both offline with one script, and a receipt missing its post-quantum signature fails the check. Passwords are stored with Argon2id. Only published, openly tested standards: never home-made encryption.</li>
       <li><b>Shielded by Lucent Shield.</b> The hosted ObeyMe runs on Bash Cloud behind Lucent Shield. Attacks get two warnings; the third locks the attacker's browser out, switches their account off or pauses the agent whose key was used, with a signed receipt. Attack tools and bots are locked out at once, uploads are checked and pasting attack code is refused.</li>
     </ul>

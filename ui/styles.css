@@ -488,3 +488,7 @@ footer.sov .motto p { font-size: 14px; }
 .amber-text { color: var(--amber); }
 pre.wrap { white-space: pre-wrap; word-break: break-word; }
 footer.sov .promise { color: var(--ink2); }
+
+/* Passkeys */
+.pkbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.pkquick { border: 1px solid var(--line, rgba(120,160,255,.35)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; }

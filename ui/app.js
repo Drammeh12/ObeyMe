@@ -218,13 +218,31 @@
       STATE.hosted ? h("p", { class: "forgot" }, "Don't have an account? ", linkBtn("Create an account", setupPage)) : null), async (d) => {
       let r;
       try { r = await api("/api/login", { method: "POST", body: d }); }
-      catch (x) { if (x.code === "locked") return lockedPage(x.message); throw x; }
+      catch (x) {
+        if (x.code === "locked") return lockedPage(x.message);
+        // The account's second step is a passkey: the device checks a fingerprint, face or PIN.
+        if (x.code === "passkey_needed") {
+          const o = await api("/api/login/passkey/options", { method: "POST", body: {} });
+          const credential = await window.Passkey.get(o.options);
+          r = await api("/api/login", { method: "POST", body: { ...d, credential } });
+        } else throw x;
+      }
       if (r.twoStepNeeded) twoStepPage(); else boot();
     });
+    const pkErr = h("div", { class: "err", role: "alert" });
+    const pkBtn = window.Passkey && window.Passkey.supported() ? h("button", { class: "btn ghost wide pkbtn", type: "button", onclick: async (e) => {
+      pkErr.textContent = ""; e.currentTarget.disabled = true; const b = e.currentTarget;
+      try {
+        const o = await api("/api/login/passkey/options", { method: "POST", body: {} });
+        const credential = await window.Passkey.get(o.options);
+        await api("/api/login/passkey", { method: "POST", body: { credential } });
+        STATE = await api("/api/state"); boot();
+      } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
+    } }, h("span", { "aria-hidden": "true", text: "\u{1F511}" }), " Sign in with fingerprint or face") : null;
     const ended = ENDED; ENDED = false;
-    authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", ssoOn()
-      ? h("div", {}, ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password"), form)
-      : form, { tabs: "in", lead: ended ? "You were signed out after a while without activity, to keep your account safe. Sign in again." : null });
+    authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", h("div", {},
+      ssoOn() ? [ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password")] : null,
+      form, pkBtn ? [orLine("or"), pkBtn, pkErr] : null), { tabs: "in", lead: ended ? "You were signed out after a while without activity, to keep your account safe. Sign in again." : null });
   }
   // Too many wrong attempts: the form is closed, and the way back in is shown.
   function lockedPage(message) {
@@ -312,7 +330,20 @@
   }
   async function twoStepPage() {
     const s = await api("/api/2fa/start", { method: "POST", body: {} });
-    authPage("Turn on two-step login", submitter(h("form", { class: "f" },
+    const pkErr = h("div", { class: "err", role: "alert" });
+    const quick = window.Passkey && window.Passkey.supported() ? h("div", { class: "pkquick" },
+      h("p", {}, h("b", { text: "Quicker: use a passkey. " }), "Your phone or laptop checks your fingerprint, face or PIN instead of a code."),
+      h("button", { class: "btn wide pkbtn", type: "button", onclick: async (e) => {
+        const b = e.currentTarget; pkErr.textContent = ""; b.disabled = true;
+        try {
+          const o = await api("/api/passkeys/options", { method: "POST", body: {} });
+          const credential = await window.Passkey.create(o.options);
+          await api("/api/passkeys", { method: "POST", body: { credential, name: "My first passkey" } });
+          authPage("Your account is protected", h("div", {}, h("p", { text: "From now on you sign in with your fingerprint, face or device PIN. Add a second passkey on another device in Settings, so losing one phone never locks you out." }), h("button", { class: "btn wide mt", type: "button", onclick: boot }, "Continue")));
+        } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
+      } }, h("span", { "aria-hidden": "true", text: "\u{1F511}" }), " Use fingerprint or face"), pkErr,
+      h("p", { class: "small muted", text: "Or set up an authenticator app:" })) : null;
+    authPage("Turn on two-step login", submitter(h("form", { class: "f" }, quick,
       h("p", { text: "1. Install Google Authenticator or Microsoft Authenticator on your phone. 2. Tap + and scan this code. 3. Type the 6 digits it shows." }),
       qr(s.uri), h("p", { class: "small muted" }, "Can't scan? Type this key: ", h("span", { class: "mono", text: s.secret })),
       field("6-digit code", input("code", { inputmode: "numeric", required: true, autocomplete: "one-time-code" })),
@@ -1069,6 +1100,30 @@ curl ${base}/vault/detokenize \
         try { const r = await api("/api/company/keys", { method: "POST", body: {} }); keysOut.replaceChildren(h("p", { class: "small", text: "Save these now. They will not be shown again." }), ...r.keys.map((k) => copyBox("Company key", k, ""))); } catch (e) { toast(e.message, true); }
       } }, "Make 2 new keys")), keysOut);
   }
+  // Passkeys: sign in with a fingerprint, face or device PIN.
+  async function passkeyCard() {
+    const { passkeys } = await api("/api/passkeys");
+    const ok = window.Passkey && window.Passkey.supported();
+    const form = ok ? submitter(h("form", { class: "f" }, h("div", { class: "two" },
+      field("Name", input("name", { placeholder: "For example: My phone", maxlength: 60 })),
+      ME.password ? field("Your password", input("password", { type: "password", required: true, autocomplete: "current-password" })) : null),
+      h("button", { class: "btn", type: "submit" }, "Add a passkey")), async (b) => {
+      const o = await api("/api/passkeys/options", { method: "POST", body: { password: b.password || "" } });
+      const credential = await window.Passkey.create(o.options);
+      await api("/api/passkeys", { method: "POST", body: { credential, name: b.name } });
+      toast("Passkey added. Next time, sign in with your fingerprint or face."); render();
+    }) : h("p", { class: "small muted", text: "This browser cannot make passkeys. Open ObeyMe on your phone or in an up-to-date browser to add one." });
+    return h("div", { class: "card" }, h("h2", { text: "Passkeys" }),
+      h("p", { class: "sub", text: "Sign in with your fingerprint, face or device PIN instead of a password and code. A passkey only works on this ObeyMe's real address, so a fake sign-in page cannot steal it, and it counts as two-step login." }),
+      passkeys.length ? h("div", { class: "rows" }, passkeys.map((x) => h("div", { class: "row" },
+        h("div", { class: "grow" }, h("div", { class: "t", text: x.name }), h("div", { class: "m", text: `Added ${when(x.createdAt)}${x.lastUsedAt ? `, last used ${when(x.lastUsedAt)}` : ", not used yet"}` })),
+        h("button", { class: "btn ghost small", type: "button", onclick: async () => {
+          if (!confirm(`Remove "${x.name}"? That device will no longer sign you in.`)) return;
+          await api(`/api/passkeys/${encodeURIComponent(x.id)}`, { method: "DELETE" }); toast("Passkey removed."); render();
+        } }, "Remove")))) : null,
+      h("div", { class: "mt" }, form));
+  }
+
   async function settingsView() {
     const s = await api("/api/settings");
     const logging = select("logging", [["hash", "Fingerprints only (recommended)"], ["redacted", "A sealed copy with personal details hidden"], ["none", "Nothing"]], s.logging);
@@ -1124,6 +1179,7 @@ curl ${base}/vault/detokenize \
       backupsCard,
       aboutCard(),
       ssoCard,
+      await passkeyCard(),
       h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}.${ME.company ? " You sign in with your company login." : ""} Two-step login is on.` }),
         ME.password ? [h("h3", { text: "Change your password" }), h("div", { class: "mt" }, pwForm)] : null, h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out")))),
     "Settings", "People, what is kept, and connected products.");

@@ -20,6 +20,9 @@ import { guardUrl } from "./netguard.ts";
 import { chatAs, sensitiveWords } from "./gateway.ts";
 import * as vault from "./vault.ts";
 import { leakedPassword, LEAKED } from "./pwned.ts";
+import * as passkeys from "./passkeys.ts";
+import { registrationOptions, loginOptions, verifyRegistration, verifyLogin, requestOrigin, PasskeyError } from "./webauthn.ts";
+import { checkPassword } from "./crypto.ts";
 /** Passwords found in data breaches are refused (checked privately; see pwned.ts). */
 async function refuseLeaked(p: unknown): Promise<void> { const n = await leakedPassword(String(p ?? "")); if (n) throw new HttpError(400, LEAKED(n), "leaked_password"); }
 import { readFileSync } from "node:fs";
@@ -64,7 +67,7 @@ function overview() {
 
 // Hosted: which company a request belongs to. Signed-in requests carry it in a
 // cookie; sign-in, joining and resets find it from the email, key or link sent.
-const BY_BODY = new Set(["/api/login", "/api/password/forgot", "/api/invite/accept", "/api/join", "/api/join/status", "/api/password/reset"]);
+const BY_BODY = new Set(["/api/login", "/api/login/passkey", "/api/password/forgot", "/api/invite/accept", "/api/join", "/api/join/status", "/api/password/reset"]);
 const MAX_COMPANIES = Number(process.env.OBEYME_MAX_COMPANIES || 1000);
 export async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, method: string): Promise<boolean> {
   if (!path.startsWith("/api/")) return false;
@@ -77,6 +80,7 @@ export async function api(req: IncomingMessage, res: ServerResponse, url: URL, p
     if (path === "/api/join") sid = lookup("ckey", sha256(String(b.key ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")));
     else if (path === "/api/join/status") sid = lookup("join", sha256(String(b.token ?? "")));
     else if (path === "/api/password/reset") sid = lookup("reset", sha256(String(b.token ?? "")));
+    else if (path === "/api/login/passkey") sid = lookup("passkey", String(b.credential?.id ?? "").replace(/=+$/, ""));
     else sid = lookup("email", email);
     if (!sid && path === "/api/join") return json(res, 403, { error: "That company key is not right, or it was already used. Ask your company for an invitation instead.", code: "bad_key" }), true;
   } else {
@@ -130,20 +134,51 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       const id = createSpace(clean(b.company, 120) || clean(b.name, 80));
       return inSpace(id, () => register(auth.setupCode()!));
     }
+    // Passkeys: sign in with a fingerprint, face or device PIN (alone, or after the password).
+    if (method === "POST" && path === "/api/login/passkey/options") {
+      if (!loginLimit(`pk:${ip}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
+      return json(res, 200, { options: loginOptions({ rpId: requestOrigin(req).rpId }) }), true;
+    }
+    if (method === "POST" && path === "/api/login/passkey") {
+      if (!loginLimit(`pk:${ip}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      const { origin, rpId } = requestOrigin(req);
+      let v;
+      try { v = verifyLogin(b.credential, { rpId, origins: [origin], find: (id) => passkeys.find(id) }); }
+      catch (e) { shield.loginFailed(ip, ""); throw new HttpError(401, e instanceof PasskeyError ? e.message : "The passkey did not work.", "bad_passkey"); }
+      const owner = (v.passkey as any).userId as string;
+      const u = auth.userById(owner);
+      if (!u || u.disabled) throw new HttpError(401, "This account is switched off. Ask your company's owner or admin.", "bad_login");
+      if (setting<any>("sso", null)?.ssoOnly && u.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button.", "sso_only");
+      passkeys.used(v.passkey.id, v.signCount);
+      shield.loginOk(ip, u.email);
+      const t = auth.startSession(u.id, ip, true);
+      return json(res, 200, { user: reg.publicUser(u), twoStepNeeded: false }, { "Set-Cookie": sessionCookie(t, auth.SESSION_SECONDS) }), true;
+    }
     if (method === "POST" && path === "/api/login") {
       const b = await readJson(req);
       const email = clean(b.email, 254).toLowerCase();
       if (!loginLimit(`ip:${ip}`) || !loginLimit(`email:${email}`)) throw new HttpError(429, "Too many sign-in attempts. Wait 15 minutes.", "rate_limited");
       const locked = auth.lockedFor("login", email);
       if (locked) throw auth.lockedError(locked);
+      // With a passkey answer: it must belong to the person whose password this is.
+      const pk = b.credential ? (userId: string) => {
+        try {
+          const { origin, rpId } = requestOrigin(req);
+          const v = verifyLogin(b.credential, { rpId, origins: [origin], find: (id) => passkeys.find(id) });
+          if ((v.passkey as any).userId !== userId) return false;
+          passkeys.used(v.passkey.id, v.signCount);
+          return true;
+        } catch { return false; }
+      } : undefined;
       try {
-        const r = auth.login(email, String(b.password ?? ""), String(b.code ?? ""), ip);
+        const r = auth.login(email, String(b.password ?? ""), String(b.code ?? ""), ip, pk);
         auth.clearFails("login", email);
         if (r.twoStep) shield.loginOk(ip, email);
         return json(res, 200, { user: reg.publicUser(r.user), twoStepNeeded: !r.twoStep }, { "Set-Cookie": sessionCookie(r.token, auth.SESSION_SECONDS) }), true;
       } catch (e) {
         if (e instanceof HttpError && e.code !== "code_needed") shield.loginFailed(ip, email);
-        if (e instanceof HttpError && (e.code === "bad_login" || e.code === "bad_code")) { const m = auth.noteFail("login", email); if (m) throw auth.lockedError(m); }
+        if (e instanceof HttpError && (e.code === "bad_login" || e.code === "bad_code" || e.code === "bad_passkey")) { const m = auth.noteFail("login", email); if (m) throw auth.lockedError(m); }
         throw e;
       }
     }
@@ -226,6 +261,38 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       return json(res, 200, { ok: true }), true;
     }
     if (method === "POST" && path === "/api/2fa/start") return json(res, 200, auth.startTwoStep(w.user)), true;
+    // Passkeys. A passkey is two-step login in one (the device checks a fingerprint, face or PIN).
+    if (method === "GET" && path === "/api/passkeys") return json(res, 200, { passkeys: passkeys.list(w.user.id) }), true;
+    if (method === "POST" && path === "/api/passkeys/options") {
+      if (!loginLimit(`pk-add:${w.user.id}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      // Already protected: adding another way in needs the password (if the person has one).
+      if (s.twoStep && w.user.password) {
+        const row = db.prepare("SELECT pass_hash FROM users WHERE id = ?").get(w.user.id) as any;
+        if (!checkPassword(String(b.password ?? ""), row?.pass_hash ?? null)) throw new HttpError(400, "Your password is not right.", "bad_password");
+      }
+      const o = registrationOptions({ rpId: requestOrigin(req).rpId, rpName: "ObeyMe", userHandle: passkeys.handle(w.user.id), userName: w.user.email, displayName: w.user.name, exclude: passkeys.ids(w.user.id).map((x) => x.id), subject: w.user.id });
+      return json(res, 200, { options: o }), true;
+    }
+    if (method === "POST" && path === "/api/passkeys") {
+      const b = await readJson(req);
+      const { origin, rpId } = requestOrigin(req);
+      let p;
+      try { p = verifyRegistration(b.credential, { rpId, origins: [origin] }); }
+      catch (e) { throw new HttpError(400, e instanceof PasskeyError ? e.message : "The passkey did not work.", "bad_passkey"); }
+      if (p.subject !== w.user.id) throw new HttpError(400, "That passkey request was for a different person.", "bad_passkey");
+      const name = clean(b.name, 60) || "Passkey";
+      try { passkeys.add(w.user.id, p, name); } catch (e) { throw new HttpError(400, e instanceof Error && /20 passkeys/.test(e.message) ? e.message : "This passkey is already added.", "bad_passkey"); }
+      if (!s.twoStep) db.prepare("UPDATE sessions SET two_step = 1 WHERE token_hash = ?").run(s.tokenHash);
+      record(w, "admin.passkey-added", `${w.user.name} added a passkey ("${name}") to sign in with a fingerprint, face or device PIN.`);
+      return json(res, 200, { passkeys: passkeys.list(w.user.id) }), true;
+    }
+    const pkDel = path.match(/^\/api\/passkeys\/([A-Za-z0-9_-]{8,1400})$/);
+    if (method === "DELETE" && pkDel) {
+      if (!passkeys.remove(w.user.id, pkDel[1])) throw new HttpError(404, "Not found.", "not_found");
+      record(w, "admin.passkey-removed", `${w.user.name} removed a passkey.`);
+      return json(res, 200, { passkeys: passkeys.list(w.user.id) }), true;
+    }
     if (method === "POST" && path === "/api/2fa/confirm") {
       const codes = auth.confirmTwoStep(w.user, String((await readJson(req)).code ?? ""), s.tokenHash);
       record(w, "admin.two-step", `${w.user.name} turned on two-step login.`);

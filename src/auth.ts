@@ -18,6 +18,7 @@ import { db, now, setting, setSetting, HOSTED, lookup, spaceId } from "./db.ts";
 import { hashPassword, checkPassword, passwordUpgradeDue, sha256, token, id as newId, seal, open, sameText } from "./crypto.ts";
 import { newTotpSecret, verifyCode, otpauthUri, newRecoveryCodes, hashRecovery } from "./totp.ts";
 import { HttpError } from "./http.ts";
+import { count as passkeyCount } from "./passkeys.ts";
 
 export type Role = "owner" | "admin" | "approver" | "auditor" | "viewer";
 export const ROLES: Role[] = ["owner", "admin", "approver", "auditor", "viewer"];
@@ -137,8 +138,8 @@ export function noteFail(kind: string, email: string): number {
 export const clearFails = (kind: string, email: string) => fails.delete(lockKey(kind, email));
 export const lockedError = (minutes: number) => new HttpError(423, `Too many wrong attempts, so sign-in for this email is locked for ${minutes} minute${minutes === 1 ? "" : "s"}. To get in now, reset your password with your authenticator code and a recovery code, or ask your company's owner or admin for a reset link.`, "locked");
 
-/** Password, then the authenticator code (or a recovery code). */
-export function login(email: string, password: string, code: string, ip: string): { token: string; user: User; twoStep: boolean } {
+/** Password, then the authenticator code (or a recovery code), or a passkey (`passkey` checks one for this person). */
+export function login(email: string, password: string, code: string, ip: string, passkey?: (userId: string) => boolean): { token: string; user: User; twoStep: boolean } {
   const r = db.prepare("SELECT * FROM users WHERE email = ?").get(String(email).trim().toLowerCase()) as any;
   const ok = checkPassword(String(password), r?.pass_hash ?? null);
   if (!r || !ok || r.disabled) throw new HttpError(401, "Email or password is not right.", "bad_login");
@@ -146,7 +147,15 @@ export function login(email: string, password: string, code: string, ip: string)
   if (passwordUpgradeDue(r.pass_hash)) { try { db.prepare("UPDATE users SET pass_hash = ? WHERE id = ? AND pass_hash = ?").run(hashPassword(String(password)), r.id, r.pass_hash); } catch { /* best effort */ } }
   // With company sign-in required, only owners keep a password, as the way in if the company login fails.
   if (setting<any>("sso", null)?.ssoOnly && r.role !== "owner") throw new HttpError(403, "Your organisation signs in with its company login. Use the company sign-in button.", "sso_only");
-  if (!r.totp_secret) return { token: startSession(r.id, ip, false), user: toUser(r), twoStep: false };
+  const keys = passkeyCount(r.id);
+  if (!r.totp_secret && !keys) return { token: startSession(r.id, ip, false), user: toUser(r), twoStep: false };
+  // A passkey (fingerprint, face or PIN) is the second step.
+  if (passkey && keys) {
+    if (!passkey(r.id)) throw new HttpError(401, "That passkey did not work for this account.", "bad_passkey");
+    return { token: startSession(r.id, ip, true), user: toUser(r), twoStep: true };
+  }
+  if (!r.totp_secret) throw new HttpError(401, "Confirm it is you with your passkey: your fingerprint, face or device PIN.", "passkey_needed");
+  if (!String(code ?? "").trim() && keys) throw new HttpError(401, "Enter the 6-digit code from your authenticator app, or use your passkey.", "code_needed");
   checkSecondFactor(r, String(code ?? ""));
   return { token: startSession(r.id, ip, true), user: toUser(r), twoStep: true };
 }

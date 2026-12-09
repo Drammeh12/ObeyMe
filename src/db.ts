@@ -196,6 +196,15 @@ const MIGRATIONS: string[] = [
 
   // 11: receipts also carry a post-quantum signature (ML-DSA-65, FIPS 204) next to the Ed25519 one.
   `ALTER TABLE receipts ADD COLUMN pq_signature TEXT;`,
+
+  // 12: passkeys (fingerprint, face or device PIN). Only public keys.
+  `CREATE TABLE passkey_handles (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, handle TEXT NOT NULL UNIQUE);
+   CREATE TABLE passkeys (
+     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, public_key TEXT NOT NULL, alg INTEGER NOT NULL,
+     sign_count INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL, aaguid TEXT, backed_up INTEGER NOT NULL DEFAULT 0, transports TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL, last_used_at TEXT
+   );
+   CREATE INDEX passkeys_user ON passkeys(user_id);`,
 ];
 
 function migrate(d: DatabaseSync): void {
@@ -233,7 +242,7 @@ directory?.exec(`CREATE TABLE IF NOT EXISTS companies (id TEXT PRIMARY KEY, name
   CREATE INDEX IF NOT EXISTS lookup_space ON lookup(space_id);
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
 
-export type LookupKind = "email" | "ckey" | "join" | "reset" | "agent";
+export type LookupKind = "email" | "ckey" | "join" | "reset" | "agent" | "passkey";
 export function lookup(kind: LookupKind, k: string): string | null {
   if (!directory || !k) return null;
   const r = directory.prepare("SELECT space_id FROM lookup WHERE kind = ? AND k = ?").get(kind, k) as { space_id: string } | undefined;
@@ -262,6 +271,7 @@ export function syncLookup(): void {
   const sp = space(), d = sp.db;
   const rows: [LookupKind, string][] = [];
   for (const r of d.prepare("SELECT email FROM users").all() as { email: string }[]) rows.push(["email", r.email]);
+  for (const r of d.prepare("SELECT id FROM passkeys").all() as { id: string }[]) rows.push(["passkey", r.id]);
   for (const r of d.prepare("SELECT email FROM invites WHERE expires_at > ?").all(new Date().toISOString()) as { email: string }[]) rows.push(["email", r.email]);
   for (const r of d.prepare("SELECT key_hash FROM agents WHERE key_hash IS NOT NULL").all() as { key_hash: string }[]) rows.push(["agent", r.key_hash]);
   const get = (key: string) => { const r = d.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined; try { return r ? JSON.parse(r.value) : null; } catch { return null; } };
