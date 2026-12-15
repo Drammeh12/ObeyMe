@@ -17,13 +17,14 @@
 
   <main class="page">
     <h1>Privacy notice</h1>
-    <p class="upd">Last updated 27 November 2026.</p>
+    <p class="upd">Last updated 15 December 2026.</p>
     <p>This notice explains what personal data ObeyMe handles and why, under the Nigeria Data Protection Act 2023. It covers the people who sign in to ObeyMe. The personal data an organisation sends through ObeyMe to AI models belongs to that organisation, which decides how it is used; its own privacy notice applies to it.</p>
 
     <h2>What ObeyMe keeps about people who sign in</h2>
     <ul>
       <li>Your name, work email and role, so your organisation can control who does what.</li>
-      <li>Your password, stored only as a scrypt hash, or no password if you sign in with your company login.</li>
+      <li>Your password, stored only as an Argon2id hash (older scrypt hashes are upgraded the next time you sign in), or no password if you sign in with your company login.</li>
+      <li>If you add a passkey: only its public key, its name and when it was last used. Your fingerprint, face or device PIN never leaves your device.</li>
       <li>Your two-step login secret, sealed with encryption, and your recovery codes, stored only as hashes.</li>
       <li>Your sessions and the network address you signed in from, for security, kept for the length of a session.</li>
       <li>What you do in ObeyMe, recorded in signed receipts: for example, approving an action or changing a setting. Receipts cannot be edited, because they are evidence.</li>
