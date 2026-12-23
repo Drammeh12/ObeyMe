@@ -23,7 +23,7 @@ Nigerian banks, agencies and companies want to use AI, but:
 
 The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
 
-## What works today (version 0.9)
+## What works today (version 0.11)
 
 | | Status |
 |---|---|
@@ -49,6 +49,7 @@ The tools that exist were built for other countries' rules, often run from abroa
 | Company sign-in for staff (OpenID Connect: Microsoft Entra ID, Google Workspace, Okta, Keycloak and others), with PKCE and signature checks, invitations or automatic joining by email domain, an option to require it (owners keep a password as the way in), and an option to trust the company's own two-step login | Working, tested against a stand-in provider |
 | The sovereignty statement on every screen, and a public page explaining how data is handled (`/trust`) | Working |
 | Sovereign AI Readiness Check: a review of the installation with fixes tied to NITDA, CBN and NDPA, and a scan of proxy or DNS logs for AI services used around ObeyMe (the log is never stored); printable | Working |
+| Data Residency Report: for any period, where every AI request was processed by data level, whether any Level 3 or 4 data left Nigeria (each case listed with its receipt), masking, Vault use, actions and kill-switch events, worked out from the signed receipts and signed into a receipt of its own; printable for the CBN and NITDA deadlines of 1 January 2027 | Working |
 | Encrypted backups (daily by default, newest 7 kept, downloadable, restore tool that needs the master key) | Working |
 | Reports to Lucent Shield (unknown keys, refused actions, provider failures), where Detective opens incidents | Working, tested against a real Lucent Shield |
 | Runs on Bash Cloud as it is (Node.js 22, its port, its persistent disk) | Working |

@@ -2,6 +2,11 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.11.0, 23 December 2026
+- The Data Residency Report, for the CBN's payment-data rule and NITDA's cloud rules (both from 1 January 2027): for any period, every AI request by data level and by where it was processed (your premises, in Nigeria, abroad, or not sent), with the headline check of whether any Level 3 or 4 request was processed outside Nigeria, each one listed with its receipt.
+- It also shows Level 2 requests sent abroad with the NITDA authorisation each provider holds, customer details masked or hidden before going abroad, requests refused under the rules, the Vault (identifiers kept in Nigeria as tokens, data sent to outside services, tokens turned back), agent actions, every use of the kill switch, and whether the receipt chain is intact.
+- Everything is worked out from the signed receipts, so an auditor can recompute it from an export. "Sign this report" writes its summary and fingerprint into a receipt of its own. Printable for an examiner. Owners, admins and auditors can open it (GET or POST /api/residency, from and to as dates).
+
 ## 0.10.0, 3 December 2026
 - The Vault (tokenization, for data sovereignty): keep customers' identifiers sealed in Nigeria and still use software that runs abroad. Every BVN, NIN, card, account number, phone, email and listed name is swapped for a token that keeps its shape (BVN and NIN 11 digits starting 99, phones 0990..., cards keep their last four digits but never pass the card check, emails end in @token.invalid, names become NAME-K7Q2M9XA). The same value always gets the same token, so other systems can still count and match.
 - Agents use POST /v1/vault/tokenize and /v1/vault/detokenize with their key. Turning tokens back needs its own permission, set per agent, and each time writes a signed receipt.

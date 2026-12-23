@@ -494,3 +494,8 @@ footer.sov .promise { color: var(--ink2); }
 .pkquick { border: 1px solid var(--line, rgba(120,160,255,.35)); border-radius: 12px; padding: 12px; margin-bottom: 14px; display: grid; gap: 10px; }
 
 svg.pk-icon { width: 20px; height: 20px; flex: none; }
+td.num.bad { color: #ff7b7b; font-weight: 700; }
+.dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 560px; }
+@media (max-width: 620px) { .dates { grid-template-columns: 1fr; } }
+table.t.wide th, table.t.wide td { word-break: keep-all; overflow-wrap: normal; hyphens: none; }
+table.t.wide td:first-child { white-space: nowrap; }

@@ -15,6 +15,7 @@ import * as shield from "./shield.ts";
 import * as install from "./location.ts";
 import * as backup from "./backup.ts";
 import * as readiness from "./readiness.ts";
+import * as residency from "./residency.ts";
 import * as sso from "./sso.ts";
 import { guardUrl } from "./netguard.ts";
 import { chatAs, sensitiveWords } from "./gateway.ts";
@@ -532,6 +533,19 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
     if (path === "/api/readiness" && method === "GET") {
       if (!auth.can(w.user.role, "manage") && !auth.can(w.user.role, "audit")) throw new HttpError(403, "Your role does not allow this.", "forbidden");
       return json(res, 200, { ...readiness.report(), version: VERSION }), true;
+    }
+    // ---------- the Data Residency Report ----------
+    if (path === "/api/residency" && (method === "GET" || method === "POST")) {
+      if (!auth.can(w.user.role, "manage") && !auth.can(w.user.role, "audit")) throw new HttpError(403, "Your role does not allow this.", "forbidden");
+      const b = method === "POST" ? await readJson(req) : {};
+      const from = String(b.from ?? url.searchParams.get("from") ?? "") || null, to = String(b.to ?? url.searchParams.get("to") ?? "") || null;
+      try {
+        const r = method === "POST" ? residency.sign(from, to, { id: w.user.id, email: w.user.email, name: w.user.name }) : residency.report(from, to);
+        return json(res, 200, { ...r, version: VERSION }), true;
+      } catch (e: any) {
+        if (e?.code === "bad_period") throw new HttpError(400, e.message, "bad_period");
+        throw e;
+      }
     }
     if (path === "/api/readiness/scan" && method === "POST") {
       need(w, "manage");

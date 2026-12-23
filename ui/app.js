@@ -355,7 +355,7 @@
   }
 
   // ---------- the shell ----------
-  const NAV = [["overview", "Overview"], ["ask", "Ask ObeyMe"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["vault", "Vault"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["settings", "Settings"]];
+  const NAV = [["overview", "Overview"], ["ask", "Ask ObeyMe"], ["agents", "Agents"], ["api", "API"], ["approvals", "Approvals"], ["providers", "AI providers"], ["tools", "Tools"], ["vault", "Vault"], ["receipts", "Receipts"], ["location", "Location"], ["readiness", "Readiness"], ["residency", "Residency report"], ["settings", "Settings"]];
   let KILL = { on: false };
   function shell(content, title, sub, extra) {
     const nav = h("nav", { class: "nav", "aria-label": "Main" }, NAV.map(([v, t]) => h("a", { href: `#${v}`, class: VIEW === v ? "on" : null, "aria-current": VIEW === v ? "page" : null }, t, v === "approvals" && PENDING ? h("span", { class: "count", text: String(PENDING) }) : null, v === "settings" && JOINS ? h("span", { class: "count", text: String(JOINS) }) : null)));
@@ -726,6 +726,52 @@ curl ${base}/vault/detokenize \
         sc.services.length ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Service" }), h("th", { text: "Requests" }), h("th", { text: "Addresses" }), h("th", { text: "Busiest addresses" }))),
           h("tbody", {}, sc.services.map((x) => h("tr", {}, h("td", { text: x.service }), h("td", { class: "num", text: String(x.requests) }), h("td", { class: "num", text: String(x.sources) }), h("td", { class: "small", text: x.top.slice(0, 3).map((t) => `${t.source} (${t.requests})`).join(", ") })))))) : h("p", { class: "muted", text: "No outside AI services were found in that log." })) : null),
       "Readiness Check", "A review of how ready your organisation's AI is for NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, with what to fix first.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
+  }
+
+  // ---------- the Data Residency Report ----------
+  // Evidence for one period of where AI data went, worked out from the signed receipts, for the CBN's
+  // payment-data rule and NITDA's cloud rules (both from 1 January 2027). Signing it writes a receipt.
+  let RES_FROM = null, RES_TO = null, RES_SIGNED = null;
+  async function residencyView() {
+    if (!CAN.manage && !CAN.audit) return shell(h("div", { class: "empty", text: "The Data Residency Report is for owners, admins and auditors." }), "Data Residency Report");
+    const q = new URLSearchParams(); if (RES_FROM) q.set("from", RES_FROM); if (RES_TO) q.set("to", RES_TO);
+    const r = RES_SIGNED || await api(`/api/residency?${q}`);
+    RES_SIGNED = null;
+    const n = (x) => Number(x || 0).toLocaleString();
+    const fromIn = h("input", { class: "i", type: "date", value: r.period.from, "aria-label": "From" });
+    const toIn = h("input", { class: "i", type: "date", value: r.period.to, "aria-label": "To" });
+    const show = h("button", { class: "btn ghost", type: "button", onclick: () => { RES_FROM = fromIn.value; RES_TO = toIn.value; render(); } }, "Show this period");
+    const signBtn = h("button", { class: "btn", type: "button", onclick: async () => { signBtn.disabled = true; try { RES_SIGNED = await api("/api/residency", { method: "POST", body: { from: fromIn.value, to: toIn.value } }); toast("Signed. Its summary is now in a receipt."); render(); } catch (e) { toast(e.message, true); signBtn.disabled = false; } } }, "Sign this report");
+    const places = ["On your own premises", "In Nigeria", "Outside Nigeria", "Not sent"];
+    const cell = (lvl, pl) => { const v = r.ai.byLevel[lvl][pl]; const bad = pl === "Outside Nigeria" && lvl >= 3 && v > 0; return h("td", { class: `num${bad ? " bad" : ""}`, text: n(v) }); };
+    const levelName = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
+    const row = (k, v) => [h("dt", { text: k }), h("dd", { text: v })];
+    shell(h("div", { class: "report" },
+      h("div", { class: "card noprint" }, h("div", { class: "dates" }, field("From", fromIn), field("To", toIn)), h("div", { class: "btns" }, show, CAN.manage || CAN.audit ? signBtn : null)),
+      h("div", { class: `card finding mt ${r.ok ? "good" : "high"}` }, h("div", { class: "btns" }, h("span", { class: `pill ${r.ok ? "green" : "red"}`, text: r.ok ? "No sensitive data left Nigeria" : "Needs attention" }), h("span", { class: "small muted", text: `${r.period.from} to ${r.period.to}` })),
+        h("p", { class: "mt", text: r.statement }),
+        r.signed ? h("p", { class: "small", text: `Signed by ${r.signed.by}. Receipt ${r.signed.receipt} (number ${r.signed.seq}) holds this report's summary and its fingerprint ${r.hash.slice(0, 16)}.` }) : null),
+      h("div", { class: "grid g4 mt" }, [["AI requests", r.ai.total, ""], ["Sent", r.ai.sent, "good"], ["Refused under the rules", r.ai.refusedForRules, "warn"], ["Level 3 or 4 sent abroad", r.breaches.length, r.breaches.length ? "bad" : "good"]].map(([t, v, c]) => h("div", { class: `card stat ${c}` }, h("b", { class: "num", text: n(v) }), h("span", { text: t })))),
+      h("div", { class: "card mt" }, h("h2", { text: "Where each AI request was processed" }), h("p", { class: "sub", text: "By the data level ObeyMe applied to it: Level 1 public, Level 2 internal, Level 3 personal or financial, Level 4 sovereign. A Level 3 or 4 request processed abroad would show in red." }),
+        h("div", { class: "scroll" }, h("table", { class: "t wide" }, h("thead", {}, h("tr", {}, h("th", { text: "Data level" }), places.map((pl) => h("th", { class: "num", text: { "On your own premises": "Your premises", "Outside Nigeria": "Abroad" }[pl] || pl })))),
+          h("tbody", {}, [1, 2, 3, 4].map((l) => h("tr", {}, h("td", { text: levelName[l] }), places.map((pl) => cell(l, pl)))))))),
+      r.breaches.length ? h("div", { class: "card mt finding high" }, h("h2", { text: "Level 3 or 4 requests processed outside Nigeria" }), h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["When", "Agent", "Level", "Provider", "Receipt"].map((x) => h("th", { text: x })))),
+        h("tbody", {}, r.breaches.map((b) => h("tr", {}, h("td", { text: new Date(b.at).toLocaleString() }), h("td", { text: b.agent || "" }), h("td", { class: "num", text: String(b.level) }), h("td", { text: b.provider }), h("td", {}, h("button", { class: "btn ghost small", type: "button", onclick: () => openReceipt(b.receipt) }, "Open")))))))) : null,
+      h("div", { class: "grid g2 mt" },
+        h("div", { class: "card" }, h("h2", { text: "Level 2 sent abroad" }), r.level2Abroad.length ? h("dl", { class: "kv" }, r.level2Abroad.flatMap((x) => row(x.provider, `${n(x.requests)} request${x.requests === 1 ? "" : "s"}, NITDA authorisation ${x.authorisationRef || "not on file"}`))) : h("p", { class: "muted", text: "None in this period." })),
+        h("div", { class: "card" }, h("h2", { text: "Customer details protected" }), h("p", { class: "sub", text: `${n(r.ai.masked)} request${r.ai.masked === 1 ? " was" : "s were"} sent with details masked or hidden first.` }), r.masked.length ? h("dl", { class: "kv" }, r.masked.flatMap((x) => row(x.label, n(x.count)))) : null)),
+      h("div", { class: "grid g2 mt" },
+        h("div", { class: "card" }, h("h2", { text: "The Vault" }), h("dl", { class: "kv" }, row("Identifiers kept in Nigeria as tokens", n(r.vault.identifiersTokenized)), row("Requests to tokenize", n(r.vault.tokenized)), row("Sent to outside services", n(r.vault.forwarded)), row("Tokens turned back", n(r.vault.detokenized)), row("Refused", n(r.vault.refused)),
+          ...Object.entries(r.vault.forwardedTo).flatMap(([k, v]) => row(`To ${k}`, n(v))))),
+        h("div", { class: "card" }, h("h2", { text: "Agent actions and the kill switch" }), h("dl", { class: "kv" }, row("Actions asked for", n(r.actions.requested)), row("Approved", n(r.actions.approved)), row("Rejected", n(r.actions.rejected)), row("Blocked", n(r.actions.blocked)), row("Expired", n(r.actions.expired)),
+          ...r.kill.flatMap((k) => row(new Date(k.at).toLocaleString(), k.on ? `Kill switch on: ${k.reason}` : "Kill switch off"))))),
+      h("div", { class: "card mt" }, h("h2", { text: "The record behind this report" }), h("dl", { class: "kv" },
+        row("Receipts in this period", r.receipts.count ? `${n(r.receipts.count)} (numbers ${r.receipts.firstSeq} to ${r.receipts.lastSeq})` : "None"),
+        row("Receipt chain", r.receipts.chainOk ? "Intact: no receipt changed or removed" : `Not intact: ${r.receipts.chainProblem}`),
+        row("Signing key", r.receipts.keyId), row("Where ObeyMe runs", `${r.installation.text}${r.installation.place ? `: ${r.installation.place}` : ""}`), row("Report fingerprint", r.hash)),
+        h("p", { class: "small muted mt", text: "An auditor can recompute every figure from an export of these receipts with the offline verifier (Receipts page, Export)." })),
+      h("div", { class: "card mt" }, h("h2", { text: "Rules this report speaks to" }), h("ul", {}, r.rules.map((x) => h("li", { text: x }))), h("p", { class: "small muted", text: `${r.note} Prepared ${new Date(r.at).toLocaleString()} by ObeyMe ${r.version}.` }))),
+      "Data Residency Report", "Evidence, for any period, of where your AI data was processed: for the CBN's payment-data rule and NITDA's cloud rules, both in force from 1 January 2027.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
   }
 
   // ---------- the unified API ----------
@@ -1223,7 +1269,7 @@ curl ${base}/vault/detokenize \
   }
 
   // ---------- routing ----------
-  const VIEWS = { overview, ask: askView, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, vault: vaultView, receipts: receiptsView, readiness: readinessView, settings: settingsView };
+  const VIEWS = { overview, ask: askView, location: locationView, agents: agentsView, api: apiView, approvals: approvalsView, providers: providersView, tools: toolsView, vault: vaultView, receipts: receiptsView, readiness: readinessView, residency: residencyView, settings: settingsView };
   async function render() {
     try {
       if (VIEW !== "overview") { const o = await api("/api/overview"); KILL = o.kill; PENDING = o.pending; LIC = o.licence; }
