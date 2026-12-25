@@ -21,6 +21,7 @@
  *
  * Delegation can only narrow: the result is always the stricter of the two.
  */
+import * as packs from "./packs.ts";
 import type { Grant, Mode, Provider, Model, Agent } from "./registry.ts";
 
 export interface Attempt { model: Model; provider: Provider; redact: boolean; level: number }
@@ -65,9 +66,9 @@ export function decideAction(g: Grant | null, amount: number | null): ActionDeci
   let need = g.mode === "approve2" ? 2 : g.mode === "approve" ? 1 : 0;
   let why = need === 2 ? "This tool needs two people to approve." : need === 1 ? "This tool needs a person to approve." : "";
   if (g.money) {
-    if (amount === null || !Number.isFinite(amount) || amount < 0) return { decision: "DENY", why: "This tool moves money, so the request must give the amount in naira." };
-    if (g.oneLimit !== null && amount > g.oneLimit && need < 2) { need = 2; why = `₦${amount.toLocaleString("en-NG")} is above the ₦${g.oneLimit.toLocaleString("en-NG")} one-approver limit, so two people must approve.`; }
-    else if (g.autoLimit !== null && amount > g.autoLimit && need < 1) { need = 1; why = `₦${amount.toLocaleString("en-NG")} is above the ₦${g.autoLimit.toLocaleString("en-NG")} this agent may do alone, so a person must approve.`; }
+    if (amount === null || !Number.isFinite(amount) || amount < 0) return { decision: "DENY", why: `This tool moves money, so the request must give the amount in ${packs.current().currency.name}.` };
+    if (g.oneLimit !== null && amount > g.oneLimit && need < 2) { need = 2; why = `${packs.money(amount)} is above the ${packs.money(g.oneLimit)} one-approver limit, so two people must approve.`; }
+    else if (g.autoLimit !== null && amount > g.autoLimit && need < 1) { need = 1; why = `${packs.money(amount)} is above the ${packs.money(g.autoLimit)} this agent may do alone, so a person must approve.`; }
   }
   return need ? { decision: "REQUIRE_APPROVAL", approvers: need as 1 | 2, why } : { decision: "ALLOW" };
 }

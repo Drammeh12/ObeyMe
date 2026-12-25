@@ -2,6 +2,7 @@
  * The dashboard's API (/api/...), for people signed in with a session.
  * Every change a person makes is recorded as a receipt with who made it.
  */
+import * as packs from "./packs.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, now, setting, setSetting, HOSTED, inSpace, lookup, spaceExists, syncLookup, createSpace, companyCount } from "./db.ts";
 import { open, seal, masterFromEnv, receiptKeyId, sha256 } from "./crypto.ts";
@@ -104,9 +105,9 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
 
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
-      if (HOSTED && (req as any)._visitor) return json(res, 200, { hosted: true, setup: false, user: null, twoStepNeeded: false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: false, label: null }, company: null, version: VERSION }), true;
+      if (HOSTED && (req as any)._visitor) return json(res, 200, { hosted: true, setup: false, user: null, twoStepNeeded: false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), shield: { connected: shield.connected() }, sso: { enabled: false, label: null }, company: null, version: VERSION }), true;
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, hosted: HOSTED, version: VERSION }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, hosted: HOSTED, version: VERSION }), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
@@ -588,7 +589,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       await licence.checkIn();
       return json(res, 200, { licence: { enabled: true, state: licence.state(), suspended: licence.suspended().on } }), true;
     }
-    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), unreadable: setting("unreadable", "level3"), sensitiveWords: auth.can(w.user.role, "manage") ? sensitiveWords() : [], keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
+    if (path === "/api/settings" && method === "GET") return json(res, 200, { logging: setting("logging", "hash"), delegation: setting("delegation_on", true), unreadable: setting("unreadable", "level3"), rulesPack: packs.current().id, sensitiveWords: auth.can(w.user.role, "manage") ? sensitiveWords() : [], keyFromEnv: masterFromEnv(), shield: { connected: shield.connected(), target: shield.target() }, licence: { enabled: licence.enabled(), target: licence.target() } }), true;
     if (path === "/api/settings" && method === "PUT") {
       need(w, "manage");
       const b = await readJson(req);
@@ -608,6 +609,13 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       if (b.unreadable !== undefined) {
         if (!["level3", "agent"].includes(b.unreadable)) throw new HttpError(400, "Choose how to treat pictures and scanned files.", "bad_unreadable");
         setSetting("unreadable", b.unreadable);
+      }
+      if (b.rulesPack !== undefined) {
+        // The country whose data rules ObeyMe applies. Stored locations and receipts do not change; only the words and the rules each finding points to.
+        if (!packs.PACK_IDS.includes(b.rulesPack)) throw new HttpError(400, "Choose which country's rules to follow.", "bad_rules_pack");
+        const before = packs.current().id;
+        setSetting("rules_pack", b.rulesPack);
+        if (before !== b.rulesPack) record(w, "admin.rules-pack", `Country rules changed from ${packs.PACKS[before].label} to ${packs.PACKS[b.rulesPack as packs.Pack["id"]].label}.`, { from: before, to: b.rulesPack });
       }
       record(w, "admin.settings", `Settings changed: prompts kept as ${setting("logging", "hash")}, delegation ${setting("delegation_on", true) ? "on" : "off"}, pictures and scanned files treated as ${setting("unreadable", "level3") === "agent" ? "the agent's own level" : "Level 3"}, ${sensitiveWords().length} sensitive names listed.`);
       return json(res, 200, { ok: true }), true;

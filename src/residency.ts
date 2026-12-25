@@ -24,10 +24,17 @@ import { canonical, verifyChain, issue } from "./receipts.ts";
 import { LABEL } from "./detect.ts";
 import * as reg from "./registry.ts";
 import * as install from "./location.ts";
+import * as packs from "./packs.ts";
+const lc = packs.lc;
 
-export const PLACES = ["On your own premises", "In Nigeria", "Outside Nigeria", "Not sent"] as const;
+// Places are fixed keys; the browser shows them in the words of the chosen country pack.
+export const PLACES = ["On your own premises", "In the country", "Outside the country", "Not sent"] as const;
 type Place = (typeof PLACES)[number];
-const OUTSIDE: Place = "Outside Nigeria";
+const OUTSIDE: Place = "Outside the country";
+// Receipts record the place in the words that applied when they were written ("In Nigeria",
+// "In your country"). Each is read back to its fixed key, whichever pack is chosen now.
+const IN_WORDS = new Set(Object.values(packs.PACKS).map((p) => p.inText));
+const OUT_WORDS = new Set(Object.values(packs.PACKS).map((p) => p.outText));
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 366;
 
@@ -46,7 +53,10 @@ export function period(from?: string | null, to?: string | null): { from: string
 const placeOf = (b: any): Place => {
   if (b.decision === "DENY") return "Not sent";
   const l = b.route?.location;
-  return (PLACES as readonly string[]).includes(l) ? l : "Not sent";
+  if (l === "On your own premises") return l;
+  if (IN_WORDS.has(l)) return "In the country";
+  if (OUT_WORDS.has(l)) return OUTSIDE;
+  return "Not sent";
 };
 
 export function report(fromDay?: string | null, toDay?: string | null) {
@@ -113,17 +123,20 @@ export function report(fromDay?: string | null, toDay?: string | null) {
   const abroad2 = Object.entries(level2Abroad).map(([provider, requests]) => ({ provider, requests, authorisationRef: refs.get(provider) ?? null }));
   const chain = verifyChain();
   const f = install.facts();
+  const pk = packs.current();
+  const num = (n: number) => n.toLocaleString(pk.currency.locale);
   const ok = breaches.length === 0 && chain.ok && !demo;
   const statement = demo
     ? "This installation is in demonstration mode, where every level is allowed. These figures are for made-up data and are not evidence."
     : !chain.ok ? `The receipt record is not intact (${chain.problem}). Until that is explained, these figures cannot be relied on.`
-      : breaches.length ? `${breaches.length} Level 3 or 4 request${breaches.length === 1 ? " was" : "s were"} processed outside Nigeria in this period. Each one is listed below with its receipt.`
+      : breaches.length ? `${breaches.length} Level 3 or 4 request${breaches.length === 1 ? " was" : "s were"} processed ${lc(pk.outText)} in this period. Each one is listed below with its receipt.`
         : ai.total === 0 ? "No AI requests went through ObeyMe in this period."
-          : `No Level 3 or Level 4 data was processed outside Nigeria in this period. ${ai.sent.toLocaleString("en-NG")} AI request${ai.sent === 1 ? " was" : "s were"} sent and ${ai.refused.toLocaleString("en-NG")} refused, each with a signed receipt.`;
+          : `No Level 3 or Level 4 data was processed ${lc(pk.outText)} in this period. ${num(ai.sent)} AI request${ai.sent === 1 ? " was" : "s were"} sent and ${num(ai.refused)} refused, each with a signed receipt.`;
 
   const summary = {
     period: p,
     installation: { location: f.location, text: f.text, place: f.place || null, locationsSeen: [...installSeen].sort() },
+    rulesPack: pk.id,
     ok, statement,
     ai: { ...ai, byLevel: grid },
     breaches,
@@ -137,11 +150,7 @@ export function report(fromDay?: string | null, toDay?: string | null) {
   const hash = sha256(canonical(summary));
   return {
     ...summary, hash, at: now(),
-    rules: [
-      "CBN: payment transaction data generated in Nigeria stays in Nigeria from 1 January 2027.",
-      "NITDA National Digital Cloud Policy (2026): Level 3 stored in Nigeria, Level 4 hosted and processed in Nigeria; Level 2 abroad only with NITDA's authorisation.",
-      "NITDA National Cloud Computing Guideline 2026, effective 1 January 2027.",
-    ],
+    rules: pk.residencyRules,
     note: "Worked out from ObeyMe's signed receipts for this period. It shows what ObeyMe saw and decided; AI used without going through ObeyMe is not in it (the Readiness Check can find that in network logs). It is evidence to support a review, not a legal opinion or a certificate.",
   };
 }

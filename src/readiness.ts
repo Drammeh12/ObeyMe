@@ -10,8 +10,9 @@
  *     going through ObeyMe. Only the counts are kept; the log itself is never
  *     stored.
  *
- * It points to rules people know (NITDA's National Digital Cloud Policy 2026,
- * the CBN's rule on payment data, the Nigeria Data Protection Act 2023). It is
+ * It points to the rules of the chosen country pack (packs.ts): for Nigeria,
+ * NITDA's National Digital Cloud Policy 2026, the CBN's rule on payment data
+ * and the Nigeria Data Protection Act 2023. It is
  * a technical review to prepare for an assessment, not a legal opinion or a
  * certificate.
  */
@@ -23,45 +24,47 @@ import * as install from "./location.ts";
 import * as shield from "./shield.ts";
 import * as backup from "./backup.ts";
 import { users } from "./auth.ts";
+import * as packs from "./packs.ts";
+const lc = packs.lc;
 
 export type Severity = "high" | "medium" | "low" | "good";
 export interface Finding { id: string; severity: Severity; title: string; seen: string; why: string; fix: string; rule?: string }
 
-const NITDA = "NITDA National Digital Cloud Policy (2026)";
-const CBN = "CBN rule on payment data staying in Nigeria (from 1 January 2027)";
-const NDPA = "Nigeria Data Protection Act 2023";
+// The rules each finding points to, from the chosen country pack.
+const rules = () => { const p = packs.current(); return { NITDA: p.rules.cloud, CBN: p.rules.payments, NDPA: p.rules.privacy, P: p }; };
 
 export function review(): Finding[] {
   const out: Finding[] = [];
   const add = (f: Finding) => out.push(f);
+  const { NITDA, CBN, NDPA, P } = rules();
   const ps = reg.providers().filter((p) => p.enabled);
   const ags = reg.agents().filter((a) => a.status !== "revoked");
   const people = users().filter((u) => !u.disabled);
 
   // Where this installation runs.
   const f = install.facts();
-  if (f.demo) add({ id: "demo", severity: "medium", title: "This is a demonstration installation", seen: "OBEYME_DEMO is on: every level is allowed whatever the location.", why: "A demonstration is for made-up data only.", fix: "Use stand-in data here. For real data, run ObeyMe without OBEYME_DEMO, in Nigeria or on your own premises." });
+  if (f.demo) add({ id: "demo", severity: "medium", title: "This is a demonstration installation", seen: "OBEYME_DEMO is on: every level is allowed whatever the location.", why: "A demonstration is for made-up data only.", fix: `Use stand-in data here. For real data, run ObeyMe without OBEYME_DEMO, in ${P.country} or on your own premises.` });
   if (f.location === "unknown") add({ id: "location-unknown", severity: "medium", title: "Nobody has said where ObeyMe itself runs", seen: "OBEYME_LOCATION is not set.", why: "Every prompt passes through this server, so where it runs decides which data levels it may carry.", fix: "Set OBEYME_LOCATION to on_premises, nigeria or outside, and OBEYME_PLACE to the data centre's name.", rule: NITDA });
-  else if (f.location === "outside") add({ id: "location-outside", severity: ags.length ? "high" : "medium", title: "ObeyMe runs outside Nigeria", seen: `${f.place || "Outside Nigeria"}: it may carry Level ${f.maxLevel} data at most.`, why: "Level 3 data must be stored in Nigeria and Level 4 hosted and processed there; ObeyMe refuses higher levels here.", fix: "Move ObeyMe to a server in Nigeria or on your premises before using it for personal, financial or government data.", rule: NITDA });
-  else add({ id: "location-ok", severity: "good", title: "ObeyMe runs in Nigeria", seen: `${f.text}${f.place ? `: ${f.place}` : ""}.`, why: "Data passing through it stays in the country.", fix: "Nothing to do." });
+  else if (f.location === "outside") add({ id: "location-outside", severity: ags.length ? "high" : "medium", title: `ObeyMe runs ${lc(P.outText)}`, seen: `${f.place || P.outText}: it may carry Level ${f.maxLevel} data at most.`, why: `Level 3 data must be stored in ${P.country} and Level 4 hosted and processed there; ObeyMe refuses higher levels here.`, fix: `Move ObeyMe to a server in ${P.country} or on your premises before using it for personal, financial or government data.`, rule: NITDA });
+  else add({ id: "location-ok", severity: "good", title: f.location === "on_premises" ? "ObeyMe runs on your own premises" : `ObeyMe runs in ${P.country}`, seen: `${f.text}${f.place ? `: ${f.place}` : ""}.`, why: "Data passing through it stays in the country.", fix: "Nothing to do." });
 
   // Where data can go.
   const outside = ps.filter((p) => p.location === "outside");
-  if (outside.some((p) => p.maxLevel === 2)) add({ id: "level2-abroad", severity: "low", title: "Some Level 2 data may go abroad", seen: outside.filter((p) => p.maxLevel === 2).map((p) => `${p.name} (NITDA reference ${p.authorisationRef})`).join(", "), why: "Allowed with NITDA's authorisation; keep the authorisation on file and check it has not lapsed.", fix: "Review the authorisation each year; lower the provider to Level 1 if it ends.", rule: NITDA });
+  if (outside.some((p) => p.maxLevel === 2)) add({ id: "level2-abroad", severity: "low", title: "Some Level 2 data may go abroad", seen: outside.filter((p) => p.maxLevel === 2).map((p) => `${p.name} (reference ${p.authorisationRef})`).join(", "), why: `Allowed with ${P.authorisation}; keep it on file and check it has not lapsed.`, fix: "Review the authorisation each year; lower the provider to Level 1 if it ends.", rule: NITDA });
   const highAgents = ags.filter((a) => a.level >= 3);
   for (const a of highAgents) {
-    if (!ps.some((p) => p.maxLevel >= a.level)) add({ id: `no-route-${a.id}`, severity: "medium", title: `${a.name} has nowhere it may send its data`, seen: `It works at Level ${a.level}, and no enabled provider may receive Level ${a.level}.`, why: "Every request it makes will be refused.", fix: "Add a model on your own premises or in a Nigerian data centre at that level, or lower the agent's level if its data allows." });
+    if (!ps.some((p) => p.maxLevel >= a.level)) add({ id: `no-route-${a.id}`, severity: "medium", title: `${a.name} has nowhere it may send its data`, seen: `It works at Level ${a.level}, and no enabled provider may receive Level ${a.level}.`, why: "Every request it makes will be refused.", fix: `Add a model on your own premises or in ${P.dataCentre} at that level, or lower the agent's level if its data allows.` });
   }
   if (!ps.length) add({ id: "no-providers", severity: "medium", title: "No AI providers yet", seen: "Nothing is registered.", why: "Agents cannot use AI until a provider is added.", fix: "Add a model on your own servers (for example Ollama or vLLM) and any approved providers." });
-  else if (!ps.some((p) => p.location !== "outside")) add({ id: "no-local", severity: "medium", title: "No AI model runs in Nigeria", seen: "Every provider is outside Nigeria.", why: "Requests with a BVN, NIN or account number will always be refused or hidden.", fix: "Run a model on your own premises or in a Nigerian data centre for sensitive work.", rule: NITDA });
+  else if (!ps.some((p) => p.location !== "outside")) add({ id: "no-local", severity: "medium", title: `No AI model runs in ${P.country}`, seen: `Every provider is ${lc(P.outText)}.`, why: `Requests with ${P.identifiers} will always be refused or hidden.`, fix: `Run a model on your own premises or in ${P.dataCentre} for sensitive work.`, rule: NITDA });
 
   // What ObeyMe cannot read.
-  if (setting<string>("unreadable", "level3") === "agent") add({ id: "unreadable", severity: "medium", title: "Pictures and scanned files follow the agent's level", seen: "Settings: what ObeyMe cannot read is treated at the agent's own level, not Level 3.", why: "ObeyMe cannot check a picture or scanned file for a BVN, NIN or account number, so with this choice one can go to a provider abroad.", fix: "In Settings, treat pictures and scanned files as Level 3, unless the agents that use them only ever see open data.", rule: `${NITDA}; ${NDPA}` });
+  if (setting<string>("unreadable", "level3") === "agent") add({ id: "unreadable", severity: "medium", title: "Pictures and scanned files follow the agent's level", seen: "Settings: what ObeyMe cannot read is treated at the agent's own level, not Level 3.", why: `ObeyMe cannot check a picture or scanned file for ${P.identifiers}, so with this choice one can go to a provider abroad.`, fix: "In Settings, treat pictures and scanned files as Level 3, unless the agents that use them only ever see open data.", rule: `${NITDA}; ${NDPA}` });
 
   // What agents may do.
   for (const a of ags) {
     for (const g of reg.grants(a.id)) {
-      if (g.money && g.mode === "allow" && g.autoLimit === null) add({ id: `unlimited-${a.id}-${g.toolId}`, severity: "high", title: `${a.name} may move any amount alone with ${g.tool}`, seen: "Allowed alone, with no limit in naira.", why: "One agent, or someone who steals its key, could move money with nobody approving.", fix: `Set how much ${a.name} may move alone, and a one-approver limit above which two people must approve.`, rule: CBN });
+      if (g.money && g.mode === "allow" && g.autoLimit === null) add({ id: `unlimited-${a.id}-${g.toolId}`, severity: "high", title: `${a.name} may move any amount alone with ${g.tool}`, seen: `Allowed alone, with no limit in ${P.currency.name}.`, why: "One agent, or someone who steals its key, could move money with nobody approving.", fix: `Set how much ${a.name} may move alone, and a one-approver limit above which two people must approve.`, rule: CBN });
     }
     if (!people.some((u) => u.id === a.ownerId)) add({ id: `orphan-${a.id}`, severity: "high", title: `Nobody is responsible for ${a.name}`, seen: "Its responsible person no longer has access.", why: "Every agent needs a person who answers for it.", fix: "Give it a new responsible person, or revoke it." });
     if (a.status === "active" && (!a.lastUsedAt || Date.now() - Date.parse(a.lastUsedAt) > 30 * 86_400_000) && Date.now() - Date.parse(a.createdAt) > 30 * 86_400_000) add({ id: `idle-${a.id}`, severity: "low", title: `${a.name} has not been used for 30 days`, seen: "Its key still works.", why: "Keys nobody uses are keys nobody watches.", fix: "Pause or revoke it until it is needed." });
@@ -142,7 +145,8 @@ export const lastScan = () => setting<(ReturnType<typeof scanLog> & { at: string
 export function report() {
   const findings = review();
   const scan = lastScan();
-  if (scan && scan.services.length) findings.unshift({ id: "shadow-ai", severity: "high", title: "AI is being used without going through ObeyMe", seen: scan.services.map((s) => `${s.service}: ${s.requests} requests from ${s.sources} ${s.sources === 1 ? "address" : "addresses"}`).join("; "), why: "Whatever staff send to these services leaves the organisation with no data-level check and no record, and may leave Nigeria.", fix: "Block these services at the firewall or proxy, give staff approved access through ObeyMe, and check again.", rule: `${NITDA}; ${NDPA}` });
+  const { NITDA, NDPA, P } = rules();
+  if (scan && scan.services.length) findings.unshift({ id: "shadow-ai", severity: "high", title: "AI is being used without going through ObeyMe", seen: scan.services.map((s) => `${s.service}: ${s.requests} requests from ${s.sources} ${s.sources === 1 ? "address" : "addresses"}`).join("; "), why: `Whatever staff send to these services leaves the organisation with no data-level check and no record, and may leave ${P.country}.`, fix: "Block these services at the firewall or proxy, give staff approved access through ObeyMe, and check again.", rule: `${NITDA}; ${NDPA}` });
   return {
     at: now(), installation: install.facts(), version: undefined as string | undefined,
     counts: { high: findings.filter((f) => f.severity === "high").length, medium: findings.filter((f) => f.severity === "medium").length, low: findings.filter((f) => f.severity === "low").length, good: findings.filter((f) => f.severity === "good").length },

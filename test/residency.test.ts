@@ -35,7 +35,7 @@ test("residency: where each request went, nothing sensitive abroad, masking coun
   assert.equal(r.breaches.length, 0, "nothing at Level 3 or 4 was processed abroad");
   assert.equal(r.ok, true);
   assert.match(r.statement, /No Level 3 or Level 4 data was processed outside Nigeria/);
-  assert.equal(r.ai.byLevel[1]["Outside Nigeria"] + r.ai.byLevel[2]["Outside Nigeria"], 2);
+  assert.equal(r.ai.byLevel[1]["Outside the country"] + r.ai.byLevel[2]["Outside the country"], 2);
   assert.equal(r.ai.byLevel[3]["On your own premises"], 1);
   assert.equal(r.ai.byLevel[3]["Not sent"], 1);
   assert.equal(r.ai.masked, 1);

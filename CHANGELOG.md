@@ -2,6 +2,12 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.12.0, 25 December 2026
+- ObeyMe is now for any company using AI agents, in any country. Agents, permissions, approvals, the kill switch, the four data levels, the Vault and signed receipts work the same everywhere; what changes between countries is the data rules.
+- Country rule packs, chosen in Settings > Country rules. Nigeria (the default, unchanged): NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, amounts in naira. General: the same four data levels for any country, with Level 3 and 4 kept in the company's own country and Level 2 abroad only with written approval, pointing to no specific law, amounts in dollars.
+- The pack sets the words on every screen, error messages, the Readiness Check findings and rules, the Data Residency Report and the currency. Stored providers, agents and receipts never change; old receipts are still counted in the right place whichever words they were written in. Changing the pack is recorded as a signed receipt.
+- The About page and README now describe ObeyMe as control for every AI agent a company runs, with Nigeria's rules built in.
+
 ## 0.11.0, 23 December 2026
 - The Data Residency Report, for the CBN's payment-data rule and NITDA's cloud rules (both from 1 January 2027): for any period, every AI request by data level and by where it was processed (your premises, in Nigeria, abroad, or not sent), with the headline check of whether any Level 3 or 4 request was processed outside Nigeria, each one listed with its receipt.
 - It also shows Level 2 requests sent abroad with the NITDA authorisation each provider holds, customer details masked or hidden before going abroad, requests refused under the rules, the Vault (identifiers kept in Nigeria as tokens, data sent to outside services, tokens turned back), agent actions, every use of the kill switch, and whether the receipt chain is intact.

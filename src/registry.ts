@@ -3,14 +3,17 @@
  * tools agents may use, and what each agent may do with each tool.
  *
  * Rules checked here, when something is saved:
- *  - A provider outside Nigeria may carry at most Level 2 data, and Level 2
- *    only with a NITDA authorisation reference. Level 3 and 4 data can only
- *    go to providers in Nigeria or on the organisation's own premises.
+ *  - A provider outside the chosen country (see packs.ts) may carry at most
+ *    Level 2 data, and Level 2 only with an authorisation reference. Level 3
+ *    and 4 data can only go to providers in the country or on the
+ *    organisation's own premises.
  *  - Provider API keys and tool secrets are sealed with the master key and are
  *    never sent back to a browser or an agent.
  *  - Agent keys are shown once and stored only as hashes.
  *  - A new agent may do nothing with any tool until someone grants it.
  */
+import * as packs from "./packs.ts";
+const lc = packs.lc;
 import { allowOneMore } from "./quota.ts";
 import { db, tx, now } from "./db.ts";
 import { seal, open, sha256, token, id as newId } from "./crypto.ts";
@@ -19,7 +22,10 @@ import type { User } from "./auth.ts";
 import * as install from "./location.ts";
 
 export type Location = "on_premises" | "nigeria" | "outside";
-export const LOCATION_TEXT: Record<Location, string> = { on_premises: "On your own premises", nigeria: "In Nigeria", outside: "Outside Nigeria" };
+/** Where a provider processes data, in the words of the chosen country pack ("In Nigeria", "In your country"). */
+export const LOCATION_TEXT = new Proxy({ on_premises: "", nigeria: "", outside: "" } as Record<Location, string>, {
+  get: (_t, k) => (typeof k === "string" ? packs.placeText(k) : undefined),
+});
 export const LEVEL_TEXT: Record<number, string> = {
   1: "Level 1: open",
   2: "Level 2: sensitive",
@@ -56,8 +62,9 @@ export function providerKey(pid: string): string | null {
 }
 
 function providerRules(location: Location, maxLevel: number, ref: string | null): void {
-  if (location === "outside" && maxLevel > 2) throw new HttpError(400, "A provider outside Nigeria can carry at most Level 2 data. Level 3 and 4 data must stay in Nigeria.", "level_too_high");
-  if (location === "outside" && maxLevel === 2 && !ref) throw new HttpError(400, "Level 2 data may go outside Nigeria only with NITDA's authorisation. Enter its reference, or choose Level 1.", "authorisation_needed");
+  const pk = packs.current();
+  if (location === "outside" && maxLevel > 2) throw new HttpError(400, `A provider ${lc(pk.outText)} can carry at most Level 2 data. Level 3 and 4 data must stay in ${pk.country}.`, "level_too_high");
+  if (location === "outside" && maxLevel === 2 && !ref) throw new HttpError(400, `Level 2 data may go ${lc(pk.outText)} only with ${pk.authorisation}. Enter its reference, or choose Level 1.`, "authorisation_needed");
 }
 
 export function saveProvider(b: any, existing?: Provider): Provider {
@@ -118,7 +125,7 @@ export function agentByKey(key: string): Agent | null {
 
 function agentFields(b: any, existing?: Agent) {
   const lv = level(b.level ?? existing?.level);
-  if (lv > install.maxLevel) throw new HttpError(400, `This ObeyMe installation runs outside Nigeria, so its agents can work with Level ${install.maxLevel} data at most. Run ObeyMe in Nigeria or on your own premises for higher levels.`, "installation_level");
+  if (lv > install.maxLevel) throw new HttpError(400, `This ObeyMe installation runs ${lc(packs.current().outText)}, so its agents can work with Level ${install.maxLevel} data at most. Run ObeyMe in ${packs.current().country} or on your own premises for higher levels.`, "installation_level");
   const name = clean(b.name ?? existing?.name, 60);
   if (name.length < 2) throw new HttpError(400, "Give the agent a name.", "bad_name");
   const owner = db.prepare("SELECT id FROM users WHERE id = ? AND disabled = 0").get(String(b.ownerId ?? existing?.ownerId ?? "")) as any;
@@ -217,7 +224,7 @@ export function setGrant(a: Agent, b: any): Grant[] {
   if (t.money && mode !== "deny") {
     const num = (v: unknown) => (v === "" || v === null || v === undefined ? null : Math.floor(Number(v)));
     autoLimit = num(b.autoLimit); oneLimit = num(b.oneLimit);
-    for (const v of [autoLimit, oneLimit]) if (v !== null && (!Number.isFinite(v) || v < 0)) throw new HttpError(400, "Amounts are whole naira, 0 or more.", "bad_amount");
+    for (const v of [autoLimit, oneLimit]) if (v !== null && (!Number.isFinite(v) || v < 0)) throw new HttpError(400, `Amounts are whole ${packs.current().currency.name}, 0 or more.`, "bad_amount");
     if (autoLimit !== null && oneLimit !== null && autoLimit > oneLimit) throw new HttpError(400, "The amount an agent may do alone must not be more than the one-approver limit.", "bad_amount");
   }
   db.prepare("INSERT INTO grants (agent_id, tool_id, mode, auto_limit, one_limit) VALUES (?, ?, ?, ?, ?) ON CONFLICT(agent_id, tool_id) DO UPDATE SET mode = excluded.mode, auto_limit = excluded.auto_limit, one_limit = excluded.one_limit")

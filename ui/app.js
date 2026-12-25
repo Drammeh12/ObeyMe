@@ -34,7 +34,11 @@
   }
   let tt;
   function toast(text, bad) { const t = document.getElementById("toast"); t.textContent = text; t.className = `toast on${bad ? " bad" : ""}`; clearTimeout(tt); tt = setTimeout(() => { t.className = "toast"; }, 3200); }
-  const naira = (n) => (n === null || n === undefined ? "any amount" : `₦${Number(n).toLocaleString("en-NG")}`);
+  // The chosen country's rules and words (Settings > Country rules). Nigeria until the server says otherwise.
+  const R = () => (STATE && STATE.rules) || { id: "ng", country: "Nigeria", inText: "In Nigeria", outText: "Outside Nigeria", dataCentre: "a data centre in Nigeria", authority: "NITDA", authorisation: "NITDA's authorisation", identifiers: "a BVN, NIN, account or card number", currency: { symbol: "₦", name: "naira", locale: "en-NG" }, promise: "Your data is encrypted, and ObeyMe is built to follow the rules of the NDPC, NITDA and the Central Bank of Nigeria.", rules: { cloud: "NITDA National Digital Cloud Policy (2026)", payments: "the CBN's payment-data rule", privacy: "the Nigeria Data Protection Act" }, choices: [] };
+  const lc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const out = () => lc(R().outText);
+  const naira = (n) => (n === null || n === undefined ? "any amount" : `${R().currency.symbol}${Number(n).toLocaleString(R().currency.locale)}`);
   const when = (iso) => { if (!iso) return ""; const d = new Date(iso), s = (Date.now() - d) / 1000; return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : d.toLocaleString(); };
   const lvl = (n) => h("span", { class: `lvl l${n}`, title: LEVELS[n], text: `L${n}` });
   const LEVELS = { 1: "Level 1: open", 2: "Level 2: sensitive", 3: "Level 3: highly sensitive (personal, financial, health)", 4: "Level 4: classified" };
@@ -95,11 +99,11 @@
     // Version, company and links on Overview and Settings only; every other page shows the data promise.
     if (VIEW !== "overview" && VIEW !== "settings") {
       return h("footer", { class: "sov" },
-        h("p", { class: "promise", text: "Your data is encrypted, and ObeyMe is built to follow the rules of the NDPC, NITDA and the Central Bank of Nigeria." }),
+        h("p", { class: "promise", text: R().promise }),
         motto());
     }
     return h("footer", { class: "sov" },
-      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "#location", text: "Location" }), h("a", { href: "/nitda", text: "The rules" }), h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })),
+      h("p", { class: "fam" }, h("span", { text: `ObeyMe ${STATE.version || ""}` }), h("span", { text: "A Bash Lucent product" }), h("a", { href: "#location", text: "Location" }), R().id === "ng" ? h("a", { href: "/nitda", text: "Nigeria's rules" }) : null, h("a", { href: "/trust", text: "How ObeyMe handles data" }), h("a", { href: "/about", text: "About" }), h("a", { href: "/terms", text: "Terms" }), h("a", { href: "/privacy", text: "Privacy" }), h("a", { href: "#", "data-tour": "", text: "Watch the video" })),
       motto());
   }
   // One line about the rules, with a link to the page that explains them in full.
@@ -109,7 +113,7 @@
     const a = document.createElementNS(svgNS, "path"); a.setAttribute("d", "M23 2 43 9v15c0 13-8 22-20 26C11 46 3 37 3 24V9Z"); a.setAttribute("fill", "#2f6fe0");
     const b = document.createElementNS(svgNS, "path"); b.setAttribute("d", "m14 26 6 6 12-13"); b.setAttribute("fill", "none"); b.setAttribute("stroke", "#fff"); b.setAttribute("stroke-width", "4"); b.setAttribute("stroke-linecap", "round"); b.setAttribute("stroke-linejoin", "round");
     shield.append(a, b);
-    return h("a", { class: "rules-line", href: "/nitda" }, shield, h("span", {}, h("b", { text: "Following NITDA's rules" }), h("small", {}, "NITDA's data levels, the CBN and the Nigeria Data Protection Act. ", h("span", { class: "go", text: "Read more" }))));
+    return h("a", { class: "rules-line", href: "/about" }, shield, h("span", {}, h("b", { text: "Control for every AI agent" }), h("small", {}, "Four data levels, approvals, a kill switch and signed records, for any company. Nigeria's rules built in. ", h("span", { class: "go", text: "Read more" }))));
   }
   // ---------- signing in ----------
   // The sky behind the sign-in pages: slow orbits and a few sparks, drawn in CSS, still for people who ask for less motion.
@@ -403,7 +407,7 @@
     const recent = o.recent.length ? h("div", { class: "rows" }, o.recent.map((r) => h("div", { class: "row click", onclick: () => openReceipt(r.id) }, decisionPill(r.decision), h("div", { class: "grow" }, h("div", { class: "t", text: r.reason }), h("div", { class: "m", text: `${r.agent ? r.agent + " · " : ""}${when(r.at)}` })))))
       : h("div", { class: "empty" }, h("b", { text: "Nothing has happened yet." }), "Add an AI provider, register an agent, and its requests will appear here.");
     const steps = !o.providers.length ? h("div", { class: "card mt" }, h("h2", { text: "Get started" }), h("p", { class: "sub", text: "Three steps to put your AI under control." }),
-      h("ol", {}, h("li", {}, h("a", { href: "#providers", text: "Add an AI provider" }), ": a model on your own servers, in Nigeria, or abroad, with the highest data level it may receive."),
+      h("ol", {}, h("li", {}, h("a", { href: "#providers", text: "Add an AI provider" }), `: a model on your own servers, in ${R().country}, or abroad, with the highest data level it may receive.`),
         h("li", {}, h("a", { href: "#agents", text: "Register an agent" }), ": name it, choose the person responsible and its data level, and copy its key."),
         h("li", {}, "Point your app at ObeyMe instead of the AI provider. Every request is then checked, routed and recorded."))) : null;
     shell(h("div", {}, steps,
@@ -424,7 +428,7 @@
     const o = await api("/api/overview");
     KILL = o.kill; PENDING = o.pending; LIC = o.licence;
     const f = STATE.installation;
-    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", "In Nigeria", "A data centre in Nigeria. Up to Level 4 if you allow it.", "#7aa7ff"], ["outside", "Outside Nigeria", "Only Level 1, or Level 2 with NITDA's authorisation.", "#f87171"]];
+    const places = [["on_premises", "On your premises", "Your own servers. Any level, if you allow it.", "#34d399"], ["nigeria", R().inText, `${R().dataCentre[0].toUpperCase()}${R().dataCentre.slice(1)}. Up to Level 4 if you allow it.`, "#7aa7ff"], ["outside", R().outText, `Only Level 1, or Level 2 with ${R().authorisation}.`, "#f87171"]];
     const map = h("div", { class: "map" }, places.map(([k, t, why, c]) => {
       const ps = o.providers.filter((p) => p.location === k);
       return h("div", { vars: { "--c": c } }, h("h3", {}, h("i"), t), h("div", { class: "why", text: why }),
@@ -433,24 +437,24 @@
     }));
     const place = f.place ? f.place : f.text;
     const here = f.location === "outside"
-      ? `ObeyMe runs outside Nigeria (${place}). Your account, agents and receipts are stored there, so it refuses data above Level ${f.maxLevel}: personal, financial and government data must be processed in Nigeria.`
+      ? `ObeyMe runs ${out()} (${place}). Your account, agents and receipts are stored there, so it refuses data above Level ${f.maxLevel}: personal, financial and government data must be processed in ${R().country}.`
       : f.location === "unknown" ? "Where this ObeyMe runs has not been stated yet."
-      : `ObeyMe runs ${f.location === "nigeria" ? "in Nigeria" : "on your own servers"} (${place}). Your account, agents and receipts are stored here, and it may carry data up to Level ${f.maxLevel}.`;
+      : `ObeyMe runs ${f.location === "nigeria" ? `in ${R().country}` : "on your own servers"} (${place}). Your account, agents and receipts are stored here, and it may carry data up to Level ${f.maxLevel}.`;
     shell(h("div", {},
       f.demo ? h("div", { class: "demo", role: "note" }, h("b", { text: "Demonstration. " }), "Use made-up data only. Every level is allowed here so the rules can be shown.") : null,
       h("div", { class: "card" }, h("h2", { text: "Where ObeyMe runs" }), h("p", { text: here })),
-      STATE.hosted ? h("div", { class: "card mt", role: "note" }, h("h2", { text: "Planned Nigerian Infrastructure" }),
+      STATE.hosted && R().id === "ng" ? h("div", { class: "card mt", role: "note" }, h("h2", { text: "Planned Nigerian Infrastructure" }),
         h("p", { text: "Bash Lucent plans to host its Nigerian deployments of ObeyMe with Lineserve, a cloud infrastructure provider operating in Lagos, Nigeria, where customer data stays in Nigeria." }),
         h("p", { class: "small muted", text: "This is planned and not yet in place. This hosted ObeyMe currently runs in Johannesburg, South Africa (South Africa Central)." }),
         h("a", { href: "/trust#nigerian-infrastructure", class: "small" }, "Read more")) : null,
       h("h2", { class: "mt", text: "Where your AI requests can go" }), h("p", { class: "muted small", text: "Each AI provider may only receive data up to its level. Anything higher goes to one that may receive it, or is refused." }), map,
-      o.sovereignty.outside.some((p) => p.maxLevel >= 2) ? h("p", { class: "small muted mt" }, "Level 2 data may go outside Nigeria under NITDA authorisation: ", o.sovereignty.outside.filter((p) => p.maxLevel >= 2).map((p) => `${p.name} (${p.authorisationRef})`).join(", ")) : null,
+      o.sovereignty.outside.some((p) => p.maxLevel >= 2) ? h("p", { class: "small muted mt" }, `Level 2 data may go ${out()} with ${R().authorisation}: `, o.sovereignty.outside.filter((p) => p.maxLevel >= 2).map((p) => `${p.name} (${p.authorisationRef})`).join(", ")) : null,
       h("div", { class: "grid g2 mt" },
         h("div", { class: "card" }, h("h2", { text: "Send requests to your own server" }),
-          h("p", { class: "sub", text: "Keep using this ObeyMe, and have it send your AI requests straight to a model on your own server or in your Nigerian data centre. Nothing goes anywhere else." }),
+          h("p", { class: "sub", text: `Keep using this ObeyMe, and have it send your AI requests straight to a model on your own server or in ${R().dataCentre}. Nothing goes anywhere else.` }),
           CAN.manage ? h("button", { class: "btn", type: "button", onclick: () => { OWN_SERVER = true; location.hash = "#providers"; } }, "Add your own server") : h("p", { class: "small muted", text: "An owner or admin can add it." })),
         h("div", { class: "card" }, h("h2", { text: "Run ObeyMe on your own servers" }),
-          h("p", { class: "sub", text: "Install your own ObeyMe on your servers or in Nigeria, with its own AI model. Then your accounts, agents and receipts are stored there too." }),
+          h("p", { class: "sub", text: `Install your own ObeyMe on your servers or in ${R().country}, with its own AI model. Then your accounts, agents and receipts are stored there too.` }),
           h("a", { class: "btn ghost", href: "https://github.com/Drammeh12/ObeyMe/blob/main/docs/INSTALL-NIGERIA.md", target: "_blank", rel: "noopener" }, "How to install it")))),
       "Location", "Where your data is stored, and where each AI request may go.");
   }
@@ -468,8 +472,8 @@
       field("Name", input("name", { required: true, placeholder: "Loan Assistant" })),
       h("div", { class: "two" }, field("Responsible person", select("ownerId", people.map((p) => [p.id, p.name]), ME.id)), field("Department", input("department", { placeholder: "Credit" }))),
       field("What it is for", input("purpose", { placeholder: "Summarises loan applications for officers" })),
-      field("Data level", select("level", Object.entries(LEVELS), 1), "The highest level of data this agent works with. Level 3 and 4 never leave Nigeria."),
-      field("If a request contains a BVN, NIN, account or card number, or a name on your sensitive list", select("sensitive", [["block", "Keep it in Nigeria: use a local model or refuse"], ["mask", "Mask it: send placeholders, then put the real details back in the answer"], ["redact", "Hide those details, then allow lower-level providers"]], "block"), "Masking lets an AI abroad help without ever seeing who the customer is: [CUSTOMER_1] goes out, the real name comes back in the answer."),
+      field("Data level", select("level", Object.entries(LEVELS), 1), `The highest level of data this agent works with. Level 3 and 4 never leave ${R().country}.`),
+      field(`If a request contains ${R().identifiers}, or a name on your sensitive list`, select("sensitive", [["block", `Keep it in ${R().country}: use a local model or refuse`], ["mask", "Mask it: send placeholders, then put the real details back in the answer"], ["redact", "Hide those details, then allow lower-level providers"]], "block"), "Masking lets an AI abroad help without ever seeing who the customer is: [CUSTOMER_1] goes out, the real name comes back in the answer."),
       field("Vault", select("vault", VAULT, "none"), "The Vault swaps customer details for tokens, so outside services never see them. Turning tokens back into real details is for trusted systems only."),
       field("Requests per day", input("dailyLimit", { type: "number", min: 1, value: 1000 })),
       h("button", { class: "btn", type: "submit" }, "Register")), async (b) => {
@@ -499,7 +503,7 @@
     });
     const dr = drawer(h("div", { class: "btns" }, lvl(a.level), statusPill(a.status)), h("h2", { class: "mt", text: a.name }), h("p", { class: "muted", text: a.purpose || "" }),
       h("dl", { class: "kv mt" }, h("dt", { text: "Responsible person" }), h("dd", { text: a.ownerName }), h("dt", { text: "Department" }), h("dd", { text: a.department || "None" }), h("dt", { text: "Data level" }), h("dd", { text: LEVELS[a.level] }),
-        h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "mask" ? "Masked with placeholders, put back in the answer" : a.sensitive === "redact" ? "Hidden before going to lower-level providers" : "Kept in Nigeria: local model or refused" }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
+        h("dt", { text: "Sensitive details" }), h("dd", { text: a.sensitive === "mask" ? "Masked with placeholders, put back in the answer" : a.sensitive === "redact" ? "Hidden before going to lower-level providers" : `Kept in ${R().country}: local model or refused` }), h("dt", { text: "Key" }), h("dd", { text: a.keyHint ? `…${a.keyHint}` : "None" }),
         h("dt", { text: "Vault" }), h("dd", {}, CAN.manage && a.status !== "revoked" ? (() => {
           const v = select("vault", VAULT, a.vault || "none");
           v.addEventListener("change", async () => { try { await api(`/api/agents/${id}`, { method: "PATCH", body: { vault: v.value } }); toast("Vault access saved."); } catch (e) { toast(e.message, true); } });
@@ -538,12 +542,12 @@
   let OWN_SERVER = false; // set by "Add your own server" on the Location page
   async function providersView() {
     const d = await api("/api/providers");
-    const locText = { on_premises: "On your premises", nigeria: "In Nigeria", outside: "Outside Nigeria" };
-    const list = d.providers.length ? h("div", { class: "rows" }, d.providers.map((p) => h("div", { class: "row" }, lvl(p.maxLevel), h("div", { class: "grow" }, h("div", { class: "t", text: p.name }), h("div", { class: "m", text: `${locText[p.location]} · ${p.baseUrl}${p.authorisationRef ? ` · NITDA ref ${p.authorisationRef}` : ""}${p.lastError ? ` · ${p.lastError}` : ""}` })),
+    const locText = { on_premises: "On your premises", nigeria: R().inText, outside: R().outText };
+    const list = d.providers.length ? h("div", { class: "rows" }, d.providers.map((p) => h("div", { class: "row" }, lvl(p.maxLevel), h("div", { class: "grow" }, h("div", { class: "t", text: p.name }), h("div", { class: "m", text: `${locText[p.location]} · ${p.baseUrl}${p.authorisationRef ? ` · authorisation ${p.authorisationRef}` : ""}${p.lastError ? ` · ${p.lastError}` : ""}` })),
       p.enabled ? (p.lastError ? h("span", { class: "pill red", text: "Not answering" }) : p.lastOkAt ? h("span", { class: "pill green", text: "Working" }) : h("span", { class: "pill gray", text: "Not checked" })) : h("span", { class: "pill gray", text: "Off" }),
       CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async (e) => { e.target.disabled = true; const r = await api(`/api/providers/${p.id}/test`, { method: "POST", body: {} }).catch((x) => ({ ok: false, error: x.message })); toast(r.ok ? `${p.name} answered: ${r.models.slice(0, 5).join(", ") || "no models listed"}` : r.error || `It answered ${r.status}.`, !r.ok); render(); } }, "Test") : null,
       CAN.manage ? h("button", { class: "btn ghost small", type: "button", onclick: async () => { await api(`/api/providers/${p.id}`, { method: "PATCH", body: { enabled: !p.enabled } }); render(); } }, p.enabled ? "Switch off" : "Switch on") : null)))
-      : h("div", { class: "empty" }, h("b", { text: "No AI providers yet." }), "Add a model running on your own servers (for example with Ollama or vLLM), one in a Nigerian data centre, or a provider abroad.");
+      : h("div", { class: "empty" }, h("b", { text: "No AI providers yet." }), `Add a model running on your own servers (for example with Ollama or vLLM), one in ${R().dataCentre}, or a provider abroad.`);
     const byId = Object.fromEntries(d.providers.map((p) => [p.id, p]));
     const aliases = [...new Set(d.models.map((m) => m.alias))];
     const models = aliases.length ? h("div", { class: "rows" }, aliases.map((al) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: al }), h("div", { class: "m", text: d.models.filter((m) => m.alias === al).map((m) => `${m.priority}. ${byId[m.providerId]?.name} (${m.upstream}, up to L${byId[m.providerId]?.maxLevel})`).join("  then  ") })),
@@ -553,17 +557,17 @@
     if (OWN_SERVER && CAN.manage) { OWN_SERVER = false; newProvider(true); }
   }
   function newProvider(own = false) {
-    const loc = select("location", [["on_premises", "On our own premises"], ["nigeria", "In a data centre in Nigeria"], ["outside", "Outside Nigeria"]], "on_premises");
+    const loc = select("location", [["on_premises", "On our own premises"], ["nigeria", `In ${R().dataCentre}`], ["outside", R().outText]], "on_premises");
     const level = select("maxLevel", Object.entries(LEVELS), 4);
-    const ref = field("NITDA authorisation reference", input("authorisationRef", { placeholder: "Needed for Level 2 outside Nigeria" }));
+    const ref = field("Authorisation reference", input("authorisationRef", { placeholder: `${R().authorisation[0].toUpperCase()}${R().authorisation.slice(1)}: needed for Level 2 ${out()}` }));
     const sync = () => { ref.hidden = loc.value !== "outside"; if (loc.value === "outside" && Number(level.value) > 2) level.value = "1"; };
     loc.addEventListener("change", sync); sync();
     const f = submitter(h("form", { class: "f" }, field("Name", input("name", { required: true, placeholder: "Our GPU server" })), field("Where it processes data", loc), field("Address of its OpenAI-compatible API", input("baseUrl", { required: true, placeholder: "https://ai.internal.example.ng/v1" }), "Ollama, vLLM, LM Studio, OpenAI, Azure OpenAI and most others offer one. End it with /v1."),
       field("API key", input("apiKey", { type: "password", autocomplete: "off" }), "Sealed on this server and never shown again. Leave empty if it needs none."),
-      field("Highest data level it may receive", level, "Outside Nigeria: Level 1, or Level 2 with NITDA's authorisation."), ref,
+      field("Highest data level it may receive", level, `${R().outText}: Level 1, or Level 2 with ${R().authorisation}.`), ref,
       h("button", { class: "btn", type: "submit" }, "Add provider")), async (b) => { await api("/api/providers", { method: "POST", body: { ...b, maxLevel: Number(b.maxLevel) } }); dr.close(); toast("Provider added."); render(); });
     const guide = own ? h("div", { class: "card mt" },
-      h("p", { class: "sub", text: "Your own server is a computer in your building or in a Nigerian data centre that runs an open AI model, such as Llama, Qwen or gpt-oss. Customer data sent to it never leaves your control, so it may receive every level." }),
+      h("p", { class: "sub", text: `Your own server is a computer in your building or in ${R().dataCentre} that runs an open AI model, such as Llama, Qwen or gpt-oss. Customer data sent to it never leaves your control, so it may receive every level.` }),
       h("ol", { class: "small" },
         h("li", {}, "On that computer, install Ollama (ollama.com) or vLLM, and start a model, for example: ollama run llama3.1"),
         h("li", {}, "Make it reachable from this ObeyMe, over your private network or a secure address."),
@@ -592,7 +596,7 @@
   function newTool() {
     const f = submitter(h("form", { class: "f" }, field("Name", input("name", { required: true, placeholder: "payments.transfer" }), "Lower case, like send_email or payments.transfer. Agents use this name."), field("What it does", input("description", { placeholder: "Starts a bank transfer" })),
       field("Address ObeyMe calls", input("url", { required: true, placeholder: "https://internal.example.ng/obeyme/transfer" }), "ObeyMe sends a signed POST with what the agent asked for."),
-      h("label", { class: "check" }, h("input", { type: "checkbox", name: "money", value: "1" }), "It moves money (each request must give an amount in naira, and approval limits apply)"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "money", value: "1" }), `It moves money (each request must give an amount in ${R().currency.name}, and approval limits apply)`),
       h("button", { class: "btn", type: "submit" }, "Add tool")), async (b) => {
       const r = await api("/api/tools", { method: "POST", body: { ...b, money: !!b.money } });
       dr.box.replaceChildren(h("h2", { text: `${r.tool.name} added` }), copyBox("Tool secret", r.secret, "Shown once."), h("p", { class: "small muted mt", text: "Give it to the tool. It checks X-ObeyMe-Signature (HMAC-SHA256 of the timestamp, a dot, and the body) to refuse anything that did not come through ObeyMe." }), h("button", { class: "btn mt", type: "button", onclick: () => { dr.close(); render(); } }, "Done"));
@@ -604,12 +608,12 @@
   async function vaultView() {
     const d = await api("/api/vault");
     const base = `${location.origin}/v1`;
-    const intro = h("div", { class: "card" }, h("h2", { text: "Keep customer details in Nigeria, still use any software" }),
+    const intro = h("div", { class: "card" }, h("h2", { text: `Keep customer details in ${R().country}, still use any software` }),
       h("p", { class: "sub", text: "Your CRM, support desk, analytics or email tool may run abroad. Send them data through the Vault: every BVN, NIN, card, account number, phone, email and sensitive name is swapped for a token that looks the same, and the real value stays sealed here. Only this ObeyMe can turn a token back, and every time it does, a signed receipt is written." }),
       h("div", { class: "grid g4 mt" },
         h("div", { class: "stat" }, h("b", { text: String(d.tokens) }), h("span", { text: "details kept here as tokens" })),
         ...d.byKind.slice(0, 5).map((k) => h("div", { class: "stat" }, h("b", { text: String(k.count) }), h("span", { text: k.label })))),
-      d.canKeepLevel3 ? null : h("p", { class: "small mt amber-text", text: `This ObeyMe runs outside Nigeria (${d.installation.place || d.installation.text}), so the Vault may keep only Level ${d.installation.maxLevel} details here. For BVN, NIN, cards and account numbers, run ObeyMe in Nigeria or on your own premises.` }));
+      d.canKeepLevel3 ? null : h("p", { class: "small mt amber-text", text: `This ObeyMe runs ${out()} (${d.installation.place || d.installation.text}), so the Vault may keep only Level ${d.installation.maxLevel} details here. For ID, card and account numbers, run ObeyMe in ${R().country} or on your own premises.` }));
 
     // Try it
     const box = h("textarea", { class: "i plain", rows: 3 }, "Customer Ade Stores, BVN 22123456789, phone 0803 123 4567, email ade@stores.ng");
@@ -626,7 +630,7 @@
     // Destinations
     const dests = h("div", { class: "card mt" }, h("h2", { text: "Outside services" }),
       h("p", { class: "sub", text: "Services agents send data to through the Vault. ObeyMe adds their login headers itself, so agents never hold them." }),
-      d.destinations.length ? h("div", { class: "rows" }, d.destinations.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: x.name }), h("div", { class: "m", text: `${x.url} · ${{ on_premises: "your premises", nigeria: "Nigeria", outside: "outside Nigeria" }[x.location]}${x.restore ? " · real details put back in answers for trusted agents" : ""}` })),
+      d.destinations.length ? h("div", { class: "rows" }, d.destinations.map((x) => h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t", text: x.name }), h("div", { class: "m", text: `${x.url} · ${{ on_premises: "your premises", nigeria: R().country, outside: out() }[x.location]}${x.restore ? " · real details put back in answers for trusted agents" : ""}` })),
         CAN.manage ? h("button", { class: "btn danger small", type: "button", onclick: async () => { if (!confirm(`Remove ${x.name}?`)) return; await api(`/api/vault/destinations/${x.id}`, { method: "DELETE" }); render(); } }, "Remove") : null)))
         : h("p", { class: "muted", text: "None yet." }),
       CAN.manage ? h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: newDestination }, "Add an outside service")) : null);
@@ -652,13 +656,13 @@ curl ${base}/vault/detokenize \
   -d '{"text": "Call 09901234567 about BVN 99123456789"}'`),
       h("p", { class: "small muted mt", text: "Tokens keep their shape: BVN and NIN become 11 digits starting 99, account numbers 10 digits starting 99, phones 0990…, cards keep their last four digits but never pass the card check, emails end in @token.invalid, names become NAME-K7Q2M9XA. Use \"fields\" for values the Vault can't recognise alone, like names." }));
 
-    shell(h("div", {}, intro, tryCard, dests, agents, code), "Vault", "Customer details stay sealed in Nigeria. Outside services get tokens that look real but are worthless anywhere else.");
+    shell(h("div", {}, intro, tryCard, dests, agents, code), "Vault", `Customer details stay sealed in ${R().country}. Outside services get tokens that look real but are worthless anywhere else.`);
   }
   function newDestination() {
     const f = submitter(h("form", { class: "f" },
       field("Name", input("name", { required: true, placeholder: "crm" }), "Agents send to /v1/vault/forward/<name>."),
       field("Address", input("url", { required: true, placeholder: "https://api.yourcrm.com/v1/contacts" })),
-      field("Where it runs", select("location", [["outside", "Outside Nigeria"], ["nigeria", "In Nigeria"], ["on_premises", "On your own premises"]], "outside")),
+      field("Where it runs", select("location", [["outside", R().outText], ["nigeria", R().inText], ["on_premises", "On your own premises"]], "outside")),
       field("Login header (optional)", input("header", { placeholder: "Authorization: Bearer sk_live_..." }), "Kept sealed. ObeyMe adds it to each request, so agents never see it."),
       h("label", { class: "check" }, h("input", { type: "checkbox", name: "restore", value: "1" }), "Put real details back in its answers, for agents allowed to turn tokens back"),
       h("button", { class: "btn", type: "submit" }, "Add")), async (b) => {
@@ -725,7 +729,7 @@ curl ${base}/vault/detokenize \
       sc ? h("div", { class: "card mt" }, h("h2", { text: "Last network check" }), h("p", { class: "sub", text: `${sc.lines.toLocaleString()} lines checked on ${new Date(sc.at).toLocaleString()} by ${sc.by}; ${sc.matched.toLocaleString()} went to AI services.` }),
         sc.services.length ? h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, h("th", { text: "Service" }), h("th", { text: "Requests" }), h("th", { text: "Addresses" }), h("th", { text: "Busiest addresses" }))),
           h("tbody", {}, sc.services.map((x) => h("tr", {}, h("td", { text: x.service }), h("td", { class: "num", text: String(x.requests) }), h("td", { class: "num", text: String(x.sources) }), h("td", { class: "small", text: x.top.slice(0, 3).map((t) => `${t.source} (${t.requests})`).join(", ") })))))) : h("p", { class: "muted", text: "No outside AI services were found in that log." })) : null),
-      "Readiness Check", "A review of how ready your organisation's AI is for NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, with what to fix first.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
+      "Readiness Check", R().id === "ng" ? "A review of how ready your organisation's AI is for NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, with what to fix first." : "A review of how ready your organisation's AI is for the four data levels and your own data rules, with what to fix first.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
   }
 
   // ---------- the Data Residency Report ----------
@@ -742,26 +746,27 @@ curl ${base}/vault/detokenize \
     const toIn = h("input", { class: "i", type: "date", value: r.period.to, "aria-label": "To" });
     const show = h("button", { class: "btn ghost", type: "button", onclick: () => { RES_FROM = fromIn.value; RES_TO = toIn.value; render(); } }, "Show this period");
     const signBtn = h("button", { class: "btn", type: "button", onclick: async () => { signBtn.disabled = true; try { RES_SIGNED = await api("/api/residency", { method: "POST", body: { from: fromIn.value, to: toIn.value } }); toast("Signed. Its summary is now in a receipt."); render(); } catch (e) { toast(e.message, true); signBtn.disabled = false; } } }, "Sign this report");
-    const places = ["On your own premises", "In Nigeria", "Outside Nigeria", "Not sent"];
-    const cell = (lvl, pl) => { const v = r.ai.byLevel[lvl][pl]; const bad = pl === "Outside Nigeria" && lvl >= 3 && v > 0; return h("td", { class: `num${bad ? " bad" : ""}`, text: n(v) }); };
+    const places = ["On your own premises", "In the country", "Outside the country", "Not sent"];
+    const placeName = { "On your own premises": "Your premises", "In the country": R().inText, "Outside the country": "Abroad", "Not sent": "Not sent" };
+    const cell = (lvl, pl) => { const v = r.ai.byLevel[lvl][pl]; const bad = pl === "Outside the country" && lvl >= 3 && v > 0; return h("td", { class: `num${bad ? " bad" : ""}`, text: n(v) }); };
     const levelName = { 1: "Level 1", 2: "Level 2", 3: "Level 3", 4: "Level 4" };
     const row = (k, v) => [h("dt", { text: k }), h("dd", { text: v })];
     shell(h("div", { class: "report" },
       h("div", { class: "card noprint" }, h("div", { class: "dates" }, field("From", fromIn), field("To", toIn)), h("div", { class: "btns" }, show, CAN.manage || CAN.audit ? signBtn : null)),
-      h("div", { class: `card finding mt ${r.ok ? "good" : "high"}` }, h("div", { class: "btns" }, h("span", { class: `pill ${r.ok ? "green" : "red"}`, text: r.ok ? "No sensitive data left Nigeria" : "Needs attention" }), h("span", { class: "small muted", text: `${r.period.from} to ${r.period.to}` })),
+      h("div", { class: `card finding mt ${r.ok ? "good" : "high"}` }, h("div", { class: "btns" }, h("span", { class: `pill ${r.ok ? "green" : "red"}`, text: r.ok ? `No sensitive data left ${R().country}` : "Needs attention" }), h("span", { class: "small muted", text: `${r.period.from} to ${r.period.to}` })),
         h("p", { class: "mt", text: r.statement }),
         r.signed ? h("p", { class: "small", text: `Signed by ${r.signed.by}. Receipt ${r.signed.receipt} (number ${r.signed.seq}) holds this report's summary and its fingerprint ${r.hash.slice(0, 16)}.` }) : null),
       h("div", { class: "grid g4 mt" }, [["AI requests", r.ai.total, ""], ["Sent", r.ai.sent, "good"], ["Refused under the rules", r.ai.refusedForRules, "warn"], ["Level 3 or 4 sent abroad", r.breaches.length, r.breaches.length ? "bad" : "good"]].map(([t, v, c]) => h("div", { class: `card stat ${c}` }, h("b", { class: "num", text: n(v) }), h("span", { text: t })))),
       h("div", { class: "card mt" }, h("h2", { text: "Where each AI request was processed" }), h("p", { class: "sub", text: "By the data level ObeyMe applied to it: Level 1 public, Level 2 internal, Level 3 personal or financial, Level 4 sovereign. A Level 3 or 4 request processed abroad would show in red." }),
-        h("div", { class: "scroll" }, h("table", { class: "t wide" }, h("thead", {}, h("tr", {}, h("th", { text: "Data level" }), places.map((pl) => h("th", { class: "num", text: { "On your own premises": "Your premises", "Outside Nigeria": "Abroad" }[pl] || pl })))),
+        h("div", { class: "scroll" }, h("table", { class: "t wide" }, h("thead", {}, h("tr", {}, h("th", { text: "Data level" }), places.map((pl) => h("th", { class: "num", text: placeName[pl] || pl })))),
           h("tbody", {}, [1, 2, 3, 4].map((l) => h("tr", {}, h("td", { text: levelName[l] }), places.map((pl) => cell(l, pl)))))))),
-      r.breaches.length ? h("div", { class: "card mt finding high" }, h("h2", { text: "Level 3 or 4 requests processed outside Nigeria" }), h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["When", "Agent", "Level", "Provider", "Receipt"].map((x) => h("th", { text: x })))),
+      r.breaches.length ? h("div", { class: "card mt finding high" }, h("h2", { text: `Level 3 or 4 requests processed ${out()}` }), h("div", { class: "scroll" }, h("table", { class: "t" }, h("thead", {}, h("tr", {}, ["When", "Agent", "Level", "Provider", "Receipt"].map((x) => h("th", { text: x })))),
         h("tbody", {}, r.breaches.map((b) => h("tr", {}, h("td", { text: new Date(b.at).toLocaleString() }), h("td", { text: b.agent || "" }), h("td", { class: "num", text: String(b.level) }), h("td", { text: b.provider }), h("td", {}, h("button", { class: "btn ghost small", type: "button", onclick: () => openReceipt(b.receipt) }, "Open")))))))) : null,
       h("div", { class: "grid g2 mt" },
-        h("div", { class: "card" }, h("h2", { text: "Level 2 sent abroad" }), r.level2Abroad.length ? h("dl", { class: "kv" }, r.level2Abroad.flatMap((x) => row(x.provider, `${n(x.requests)} request${x.requests === 1 ? "" : "s"}, NITDA authorisation ${x.authorisationRef || "not on file"}`))) : h("p", { class: "muted", text: "None in this period." })),
+        h("div", { class: "card" }, h("h2", { text: "Level 2 sent abroad" }), r.level2Abroad.length ? h("dl", { class: "kv" }, r.level2Abroad.flatMap((x) => row(x.provider, `${n(x.requests)} request${x.requests === 1 ? "" : "s"}, authorisation ${x.authorisationRef || "not on file"}`))) : h("p", { class: "muted", text: "None in this period." })),
         h("div", { class: "card" }, h("h2", { text: "Customer details protected" }), h("p", { class: "sub", text: `${n(r.ai.masked)} request${r.ai.masked === 1 ? " was" : "s were"} sent with details masked or hidden first.` }), r.masked.length ? h("dl", { class: "kv" }, r.masked.flatMap((x) => row(x.label, n(x.count)))) : null)),
       h("div", { class: "grid g2 mt" },
-        h("div", { class: "card" }, h("h2", { text: "The Vault" }), h("dl", { class: "kv" }, row("Identifiers kept in Nigeria as tokens", n(r.vault.identifiersTokenized)), row("Requests to tokenize", n(r.vault.tokenized)), row("Sent to outside services", n(r.vault.forwarded)), row("Tokens turned back", n(r.vault.detokenized)), row("Refused", n(r.vault.refused)),
+        h("div", { class: "card" }, h("h2", { text: "The Vault" }), h("dl", { class: "kv" }, row(`Identifiers kept in ${R().country} as tokens`, n(r.vault.identifiersTokenized)), row("Requests to tokenize", n(r.vault.tokenized)), row("Sent to outside services", n(r.vault.forwarded)), row("Tokens turned back", n(r.vault.detokenized)), row("Refused", n(r.vault.refused)),
           ...Object.entries(r.vault.forwardedTo).flatMap(([k, v]) => row(`To ${k}`, n(v))))),
         h("div", { class: "card" }, h("h2", { text: "Agent actions and the kill switch" }), h("dl", { class: "kv" }, row("Actions asked for", n(r.actions.requested)), row("Approved", n(r.actions.approved)), row("Rejected", n(r.actions.rejected)), row("Blocked", n(r.actions.blocked)), row("Expired", n(r.actions.expired)),
           ...r.kill.flatMap((k) => row(new Date(k.at).toLocaleString(), k.on ? `Kill switch on: ${k.reason}` : "Kill switch off"))))),
@@ -771,7 +776,7 @@ curl ${base}/vault/detokenize \
         row("Signing key", r.receipts.keyId), row("Where ObeyMe runs", `${r.installation.text}${r.installation.place ? `: ${r.installation.place}` : ""}`), row("Report fingerprint", r.hash)),
         h("p", { class: "small muted mt", text: "An auditor can recompute every figure from an export of these receipts with the offline verifier (Receipts page, Export)." })),
       h("div", { class: "card mt" }, h("h2", { text: "Rules this report speaks to" }), h("ul", {}, r.rules.map((x) => h("li", { text: x }))), h("p", { class: "small muted", text: `${r.note} Prepared ${new Date(r.at).toLocaleString()} by ObeyMe ${r.version}.` }))),
-      "Data Residency Report", "Evidence, for any period, of where your AI data was processed: for the CBN's payment-data rule and NITDA's cloud rules, both in force from 1 January 2027.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
+      "Data Residency Report", R().id === "ng" ? "Evidence, for any period, of where your AI data was processed: for the CBN's payment-data rule and NITDA's cloud rules, both in force from 1 January 2027." : "Evidence, for any period, of where your AI data was processed, by data level, from the signed receipts.", h("button", { class: "btn ghost noprint", type: "button", onclick: () => window.print() }, "Print or save as PDF"));
   }
 
   // ---------- the unified API ----------
@@ -798,7 +803,7 @@ curl ${base}/vault/detokenize \
     const f = submitter(h("form", { class: "f" },
       field("Agent key", keyIn, "The key of the agent asking. Used for this test only and never saved."),
       h("div", { class: "two" }, field("Tool", select("tool", tools.map((t) => [t.name, t.name]), tools.find((t) => t.name === "practice.transfer") ? "practice.transfer" : tools[0].name)),
-        field("Amount in naira", input("amount", { type: "number", min: 0, step: "1", value: "25000" }), "Only for tools that move money.")),
+        field(`Amount in ${R().currency.name}`, input("amount", { type: "number", min: 0, step: "1", value: "25000" }), "Only for tools that move money.")),
       field("Pay to", input("to", { placeholder: "Account 0123456789, Ade Stores" })),
       h("div", { class: "btns" }, h("button", { class: "btn", type: "submit" }, "Ask to do it"))), async (b) => {
       out.replaceChildren(h("p", { class: "muted", text: "Asking ObeyMe..." }));
@@ -892,12 +897,12 @@ curl ${base}/vault/detokenize \
     const modelSel = select("model", aliases.map((x) => [x, x]), CHAT_MODEL);
     // Where the chosen model sends a message, worked out the same way ObeyMe decides: everyday questions,
     // and questions with customer details (which make a message Level 3).
-    const WHERE = { on_premises: "on your own premises", nigeria: "in Nigeria", outside: "outside Nigeria" };
+    const WHERE = { on_premises: "on your own premises", nigeria: `in ${R().country}`, outside: out() };
     const maxHere = (STATE && STATE.installation && STATE.installation.maxLevel) || 4;
     const routeFor = (alias, a, detected) => {
       const level = Math.max(a.level, detected);
       if (a.models && a.models.length && !a.models.includes(alias)) return { refused: `refused, because ${a.name} may not use ${alias}` };
-      if (level > maxHere) return { refused: `refused, because this ObeyMe runs outside Nigeria` };
+      if (level > maxHere) return { refused: `refused, because this ObeyMe runs ${out()}` };
       for (const m of pv.models.filter((x) => x.alias === alias).sort((x, y) => x.priority - y.priority)) {
         const p = byId[m.providerId];
         if (!p || !p.enabled) continue;
@@ -1052,7 +1057,7 @@ curl ${base}/vault/detokenize \
     const byId = Object.fromEntries(d.providers.map((p) => [p.id, p]));
     const aliases = [...new Set(d.models.filter((m) => byId[m.providerId]?.enabled).map((m) => m.alias))];
     const model = aliases[0] || "assistant";
-    const LOC = { on_premises: "your premises", nigeria: "Nigeria", outside: "outside Nigeria" };
+    const LOC = { on_premises: "your premises", nigeria: R().country, outside: out() };
 
     const py = `import os\nfrom openai import OpenAI\n\nclient = OpenAI(\n    base_url="${base}",\n    api_key=os.environ["OBEYME_AGENT_KEY"],  # the agent's key from the Agents page\n)\n\nanswer = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Summarise this policy in three points"}],\n)\nprint(answer.choices[0].message.content)\nprint(answer.model_extra["obeyme"])  # receipt, data level, where it was processed`;
     const js = `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${base}",\n  apiKey: process.env.OBEYME_AGENT_KEY, // the agent's key from the Agents page\n});\n\nconst answer = await client.chat.completions.create({\n  model: "${model}",\n  messages: [{ role: "user", content: "Summarise this policy in three points" }],\n});\nconsole.log(answer.choices[0].message.content);\nconsole.log(answer.obeyme); // receipt, data level, where it was processed`;
@@ -1199,10 +1204,17 @@ curl ${base}/vault/detokenize \
         h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async (e) => { e.target.disabled = true; try { await api("/api/backups", { method: "POST", body: {} }); toast("Backup made."); render(); } catch (x) { toast(x.message, true); e.target.disabled = false; } } }, "Make a backup now")));
     }
     const ssoCard = CAN.members ? await companySignInCard() : null;
+    // Which country's data rules ObeyMe applies. Agents, approvals, the kill switch and receipts work the same in every country.
+    const packSel = select("rulesPack", (R().choices || []).map((c) => [c.id, c.label]), s.rulesPack || R().id);
+    const countryCard = CAN.manage && (R().choices || []).length ? h("div", { class: "card" }, h("h2", { text: "Country rules" }),
+      h("p", { class: "sub", text: "ObeyMe controls AI agents the same way everywhere. This choice sets which country data must stay in, who authorises sending Level 2 data abroad, the money agents work in, and the rules the Readiness Check and the Data Residency Report point to. More countries are coming." }),
+      h("div", { class: "f mt" }, field("Follow the rules of", packSel, "Changing this does not change your providers, agents or receipts. Every change is recorded as a signed receipt."),
+        h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { try { await api("/api/settings", { method: "PUT", body: { rulesPack: packSel.value } }); toast("Saved."); setTimeout(() => location.reload(), 600); } catch (e) { toast(e.message, true); } } }, "Save")))) : null;
     shell(h("div", {},
+      countryCard,
       CAN.manage ? h("div", { class: "card" }, h("h2", { text: "Data protection and delegation" }), h("div", { class: "f mt" }, field("What to keep of prompts and answers", logging, "Fingerprints prove what was sent without keeping it. Sealed copies help investigations; auditors can read them."), field("Delegation between agents", deleg),
         field("Sensitive names", words, "One per line, with what it is: customer, company, project, person. ObeyMe treats these as sensitive (Level 2) and never lets them reach an AI abroad as they are. Agents set to mask send [CUSTOMER_1] instead, and put the real name back in the answer. The list is sealed."),
-        field("Pictures and scanned files", unreadable, "ObeyMe cannot check these for a BVN, NIN or account number. As Level 3 they never leave Nigeria. At the agent's level, a Level 1 agent may send them abroad: choose this only for agents that never see customer data."),
+        field("Pictures and scanned files", unreadable, `ObeyMe cannot check these for ${R().identifiers}. As Level 3 they never leave ${R().country}. At the agent's level, a Level 1 agent may send them abroad: choose this only for agents that never see customer data.`),
         h("div", { class: "btns" }, h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/settings", { method: "PUT", body: { logging: logging.value, delegation: deleg.value === "1", unreadable: unreadable.value,
           sensitiveWords: words.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const m = /^([A-Za-z]{2,20})\s*:\s*(.+)$/.exec(l); return m ? { tag: m[1], term: m[2].trim() } : { tag: "name", term: l }; }) } }); toast("Saved."); } }, "Save")))) : null,
       members && members.requests.length ? h("div", { class: "card attention" }, h("h2", { text: "Waiting to join" }), h("p", { class: "sub", text: "These people used a company key to ask to join. Accepted people start as viewers; change their role below." }),
@@ -1228,7 +1240,7 @@ curl ${base}/vault/detokenize \
       await passkeyCard(),
       h("div", { class: "card" }, h("h2", { text: "Your account" }), h("p", { class: "sub", text: `${ME.name}, ${ME.email}, ${ME.role}.${ME.company ? " You sign in with your company login." : ""} Two-step login is on.` }),
         ME.password ? [h("h3", { text: "Change your password" }), h("div", { class: "mt" }, pwForm)] : null, h("div", { class: "btns mt" }, h("button", { class: "btn ghost", type: "button", onclick: async () => { await api("/api/logout", { method: "POST", body: {} }); boot(); } }, "Sign out")))),
-    "Settings", "People, what is kept, and connected products.");
+    "Settings", "Country rules, people, what is kept, and connected products.");
   }
 
   async function companySignInCard() {
@@ -1263,7 +1275,7 @@ curl ${base}/vault/detokenize \
     const f = STATE.installation;
     return h("div", { class: "card" }, h("h2", { text: "About this installation" }), h("dl", { class: "kv" },
       h("dt", { text: "Runs" }), h("dd", { text: `${f.text}${f.place ? `: ${f.place}` : ""}` }),
-      h("dt", { text: "Highest data level" }), h("dd", { text: `Level ${f.maxLevel}${f.location === "outside" && f.authorisationRef ? ` (NITDA authorisation ${f.authorisationRef})` : ""}` }),
+      h("dt", { text: "Highest data level" }), h("dd", { text: `Level ${f.maxLevel}${f.location === "outside" && f.authorisationRef ? ` (authorisation ${f.authorisationRef})` : ""}` }),
       f.demo ? [h("dt", { text: "Demonstration" }), h("dd", { text: "Yes: made-up data only" })] : null,
       h("dt", { text: "Version" }), h("dd", { text: `ObeyMe ${STATE.version}` })));
   }

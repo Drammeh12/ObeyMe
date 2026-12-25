@@ -1,12 +1,23 @@
 # ObeyMe
 
-**Sovereign AI control for Nigerian organisations. A Bash Lucent product.**
+**One place to control every AI agent a company runs. For any country, with Nigeria's rules built in. A Bash Lucent product.**
 
 Your Infrastructure. Your Data. Your AI. Your Control.
 
-ObeyMe is the one door every AI request and every AI agent in an organisation goes through. Each agent gets a name, a responsible person, a data level and its own key. ObeyMe decides where each request may go under Nigeria's data rules, what each agent may do, which actions need a person to approve, and it can pause, revoke or stop everything at once. Every decision gets a signed **Sovereignty Receipt** an auditor can check on their own computer.
+ObeyMe is the one door every AI request and every AI agent in an organisation goes through. Each agent gets a name, a responsible person, a data level and its own key. ObeyMe decides where each request may go under the chosen country's data rules, what each agent may do, which actions need a person to approve, and it can pause, revoke or stop everything at once. Every decision gets a signed **Sovereignty Receipt** an auditor can check on their own computer.
 
-It runs inside the organisation: on its own servers, in a Nigerian data centre, or on Bash Cloud. Nothing in it calls a service outside unless an administrator adds one, and the dashboard shows exactly where data can go.
+It runs inside the organisation: on its own servers, in a data centre in its country, or on Bash Cloud.
+
+### Country rule packs
+
+The way ObeyMe controls agents is the same everywhere. What changes between countries is the data rules, so they come as a pack an administrator picks in **Settings > Country rules**:
+
+| Pack | What it applies |
+|---|---|
+| Nigeria (default) | NITDA's four data levels, the CBN's payment-data rule and the Nigeria Data Protection Act. Level 2 abroad needs NITDA's authorisation. Amounts in naira. |
+| General | The same four data levels for any country: Level 3 and 4 stay in the company's own country, Level 2 abroad needs written approval. Points to no specific law. Amounts in dollars. |
+
+Changing the pack changes only the words, the rules findings point to and the currency. Providers, agents and receipts are untouched, and the change itself is recorded as a signed receipt. More country packs will follow. The packs live in `src/packs.ts`. Nothing in it calls a service outside unless an administrator adds one, and the dashboard shows exactly where data can go.
 
 ## Why it exists
 
@@ -15,15 +26,15 @@ It runs inside the organisation: on its own servers, in a Nigerian data centre, 
 
 That idea started ObeyMe.
 
-Nigerian banks, agencies and companies want to use AI, but:
+Companies want to use AI agents, but someone must control them. ObeyMe started in Nigeria, where:
 
 - NITDA's National Digital Cloud Policy (August 2026) sorts government data into four levels. Level 3 must be stored in Nigeria and Level 4 must be hosted and processed in Nigeria. Sending sovereign data abroad for processing needs NITDA's authorisation.
 - The CBN requires payment transaction data generated in Nigeria to stay in Nigeria from 1 January 2027.
 - AI agents are starting to act, not just answer: send emails, update records, move money. Someone must decide what each one may do, and be able to stop it.
 
-The tools that exist were built for other countries' rules, often run from abroad, and come as several separate products priced in dollars. ObeyMe is one product, built around Nigeria's rules, that runs in Nigeria.
+ObeyMe is one product for all of this. It started with Nigeria's rules and works for any company, in any country.
 
-## What works today (version 0.11)
+## What works today (version 0.12)
 
 | | Status |
 |---|---|
