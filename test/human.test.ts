@@ -11,7 +11,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Measurements a person doing the challenges would produce, spread over the time since the check began.
 function evidence(challenges: { id: string }[], from: number, to: number) {
   const span = (to - from) / challenges.length;
-  const good: Record<string, [number, number]> = { left: [0.02, 0.34], right: [-0.01, -0.33], eyes: [0.29, 0.14], smile: [0.05, 0.93] };
+  const good: Record<string, [number, number]> = { left: [0.02, 0.34], right: [-0.01, -0.33], mouth: [0.05, 0.5], smile: [0.05, 0.93] };
   return {
     frames: 60, faceFrames: 58, multiFaces: 0,
     steps: challenges.map((c, i) => ({ challenge: c.id, startedAt: Math.round(from + i * span + 100), doneAt: Math.round(from + (i + 1) * span - 50), neutral: good[c.id][0], value: good[c.id][1] })),
@@ -19,10 +19,10 @@ function evidence(challenges: { id: string }[], from: number, to: number) {
 }
 
 test("human check: judged on order, timing and movement", () => {
-  const ch = ["left", "eyes", "smile"] as any;
+  const ch = ["left", "mouth", "smile"] as any;
   const t0 = 1_000_000, now = t0 + 9_000;
   assert.equal(judge(ch, evidence(ch.map((id: string) => ({ id })), t0, now) as any, t0, now), null);
-  const wrongOrder = evidence([{ id: "eyes" }, { id: "left" }, { id: "smile" }], t0, now);
+  const wrongOrder = evidence([{ id: "mouth" }, { id: "left" }, { id: "smile" }], t0, now);
   assert.match(judge(ch, wrongOrder as any, t0, now)!, /wrong order/);
   const fast = evidence(ch.map((id: string) => ({ id })), t0, t0 + 1_200);
   assert.ok(judge(ch, fast as any, t0, t0 + 1_200));

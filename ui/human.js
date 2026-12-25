@@ -1,6 +1,6 @@
 // The live face check before an account is opened (see src/human.ts).
 // The face model runs here, in the browser. No picture or video is sent anywhere: only how far the head
-// turned, how closed the eyes were and how big the smile was, with the times.
+// turned, how open the mouth was and how big the smile was, with the times.
 (() => {
   "use strict";
   const svgNS = "http://www.w3.org/2000/svg";
@@ -56,12 +56,12 @@
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   // Head turn: where the nose sits between the outer eye corners. Positive when the person turns to their own left.
   const yaw = (p) => { const l = p[36], r = p[45], n = p[30]; const w = r.x - l.x; return w > 0 ? (n.x - (l.x + r.x) / 2) / w : 0; };
-  // How open the eyes are (eye aspect ratio, both eyes averaged).
-  const ear = (p) => { const e = (i) => (dist(p[i + 1], p[i + 5]) + dist(p[i + 2], p[i + 4])) / (2 * dist(p[i], p[i + 3]) || 1); return (e(36) + e(42)) / 2; };
+  // How open the mouth is: the three gaps between the inner lips, over the width of the mouth.
+  const mouth = (p) => { const gap = (a, b) => dist(p[a], p[b]); return (gap(61, 67) + gap(62, 66) + gap(63, 65)) / (3 * (gap(60, 64) || 1)); };
   const RULES = {
     left: { measure: (d) => yaw(d.landmarks.positions), neutral: (v) => v < 0.1, done: (v) => v > 0.25, best: Math.max },
     right: { measure: (d) => yaw(d.landmarks.positions), neutral: (v) => v > -0.1, done: (v) => v < -0.25, best: Math.min },
-    eyes: { measure: (d) => ear(d.landmarks.positions), neutral: (v) => v > 0.21, done: (v, n) => v < n * 0.68, best: Math.min, reopen: true },
+    mouth: { measure: (d) => mouth(d.landmarks.positions), neutral: (v) => v < 0.15, done: (v) => v > 0.4, best: Math.max, reopen: true, back: (v, n) => v < n + 0.1 },
     smile: { measure: (d) => d.expressions.happy, neutral: (v) => v < 0.4, done: (v) => v > 0.75, best: Math.max },
   };
 
@@ -108,7 +108,7 @@
           best = rule.best(best, v);
           if (rule.reopen) {
             if (!closed && rule.done(v, neutral)) { hits++; if (hits >= 1) closed = true; continue; }
-            if (closed && v > neutral * 0.85 && Date.now() - startedAt >= 450) break;
+            if (closed && rule.back(v, neutral) && Date.now() - startedAt >= 450) break;
             continue;
           }
           if (rule.done(v, neutral)) { hits++; if (hits >= 2 && Date.now() - startedAt >= 450) break; } else hits = 0;

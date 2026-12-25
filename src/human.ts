@@ -3,12 +3,12 @@
  *
  * How it works:
  *  - The browser asks for a check. The server picks three random challenges (turn your head left,
- *    turn it right, close your eyes, smile) in a random order, and gives the browser a secret.
+ *    turn it right, open your mouth wide and close it, smile) in a random order, and gives the browser a secret.
  *  - The person does them in front of the camera, on this computer or on a phone (the computer shows
  *    a QR code; the phone gets a separate one-time code). A small open-source face model
  *    (face-api, MIT licence, served from ObeyMe itself) runs inside their browser.
  *  - The browser sends back only measurements: for each challenge, when it started, when it was done,
- *    and the number that proved it (how far the head turned, how closed the eyes were, how big the
+ *    and the number that proved it (how far the head turned, how open the mouth was, how big the
  *    smile). No picture or video ever leaves the device, and nothing about the face is stored.
  *  - The server checks the challenges were done in its order, at human speed, starting from a
  *    neutral face each time. A photo cannot turn its head; a recording cannot know the random order.
@@ -25,14 +25,14 @@ import { randomBytes, randomInt, createHash, timingSafeEqual } from "node:crypto
 import { HttpError } from "./http.ts";
 import { HOSTED } from "./db.ts";
 
-export type Challenge = "left" | "right" | "eyes" | "smile";
+export type Challenge = "left" | "right" | "mouth" | "smile";
 export const CHALLENGE_TEXT: Record<Challenge, string> = {
   left: "Turn your head to your left",
   right: "Turn your head to your right",
-  eyes: "Close your eyes for a moment, then open them",
+  mouth: "Open your mouth wide, then close it",
   smile: "Give a big smile",
 };
-const ALL: Challenge[] = ["left", "right", "eyes", "smile"];
+const ALL: Challenge[] = ["left", "right", "mouth", "smile"];
 
 export interface Step { challenge: Challenge; startedAt: number; doneAt: number; value: number; neutral: number }
 export interface Evidence { steps: Step[]; frames: number; faceFrames: number; multiFaces: number }
@@ -131,7 +131,7 @@ export function judge(ch: Challenge[], e: Evidence, started: number, now: number
     // Each challenge must start from a neutral face and reach a clear movement.
     if (st.challenge === "left" && !(n < 0.12 && v > 0.22)) return "The head turn to the left was not clear.";
     if (st.challenge === "right" && !(n > -0.12 && v < -0.22)) return "The head turn to the right was not clear.";
-    if (st.challenge === "eyes" && !(n > 0.2 && v < n * 0.72)) return "The eyes did not close clearly.";
+    if (st.challenge === "mouth" && !(n < 0.15 && v > 0.4)) return "The mouth did not open clearly.";
     if (st.challenge === "smile" && !(n < 0.5 && v > 0.7)) return "The smile was not clear.";
   }
   if (now - started < 2_500) return "That was faster than a person moves.";
