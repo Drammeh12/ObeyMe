@@ -15,7 +15,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdirSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, chmodSync, existsSync, renameSync, readdirSync, copyFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -297,4 +297,52 @@ export function setRootSetting(key: string, value: unknown): void {
   if (!directory) return inSpace("main", () => setSetting(key, value));
   directory.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
 }
+/**
+ * Removing old accounts (hosted only), once, when an operator asks:
+ *
+ *   OBEYME_RESET_ONCE=<any word>      do it once for this word; a new word does it again
+ *   OBEYME_RESET_KEEP=a@x.com,b@y.ng  company accounts with any of these emails stay, whole
+ *
+ * Every other company account is moved out of use into removed/<date>/ in the data directory,
+ * not deleted: its people can no longer sign in and their emails are free to sign up again, but
+ * an operator can still put a folder back by hand if one was removed by mistake. The word is
+ * remembered, so leaving the setting in place does not remove new accounts at the next restart.
+ */
+function resetOnce(): void {
+  const word = (process.env.OBEYME_RESET_ONCE ?? "").trim();
+  if (!directory || !word) return;
+  const done = rootSetting<string[]>("reset_done", []);
+  if (done.includes(word)) { console.log(`Old accounts: already removed for "${word}". Remove OBEYME_RESET_ONCE, or use a new word to do it again.`); return; }
+  const keep = new Set((process.env.OBEYME_RESET_KEEP ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const archive = join(ROOT_DIR, "removed", stamp);
+  const kept: string[] = [], removed: string[] = [];
+  for (const id of spaceIds()) {
+    const sp = openSpace(id);
+    const emails = (sp.db.prepare("SELECT email FROM users").all() as { email: string }[]).map((r) => r.email.toLowerCase());
+    const name = id === "main" ? "main" : ((directory.prepare("SELECT name FROM companies WHERE id = ?").get(id) as { name: string } | undefined)?.name ?? id);
+    if (emails.some((e) => keep.has(e))) { kept.push(`${name} (${emails.length} people)`); continue; }
+    if (id === "main" && emails.length === 0) continue;
+    mkdirSync(archive, { recursive: true, mode: 0o700 });
+    sp.db.close(); spaces.delete(id);
+    if (id === "main") {
+      // The first company's data sits in the data directory itself: move its database and backups, keep a copy of its keys.
+      const to = join(archive, "main"); mkdirSync(to, { recursive: true, mode: 0o700 });
+      for (const f of readdirSync(ROOT_DIR)) {
+        if (/^obeyme\.db(-wal|-shm)?$/.test(f) || f === "backups") renameSync(join(ROOT_DIR, f), join(to, f));
+        else if (/\.(key|pem|json)$/.test(f)) copyFileSync(join(ROOT_DIR, f), join(to, f));
+      }
+    } else {
+      renameSync(join(ROOT_DIR, "spaces", id), join(archive, id));
+      directory.prepare("DELETE FROM companies WHERE id = ?").run(id);
+    }
+    directory.prepare("DELETE FROM lookup WHERE space_id = ?").run(id);
+    removed.push(`${name} (${emails.length} ${emails.length === 1 ? "person" : "people"})`);
+  }
+  if (removed.length) writeFileSync(join(archive, "README.txt"), `Company accounts removed from use on ${new Date().toISOString()} (OBEYME_RESET_ONCE="${word}").\nKept: ${kept.join(", ") || "none"}.\nRemoved: ${removed.join(", ")}.\nTo put one back: stop ObeyMe, move its folder back under spaces/ (or main's files back into the data directory), and ask Bash Lucent to add it to directory.db.\n`, { mode: 0o600 });
+  setRootSetting("reset_done", [...done, word]);
+  setRootSetting("reset_last", { at: new Date().toISOString(), word, kept, removed, archive: removed.length ? archive : null });
+  console.log(`Old accounts: removed ${removed.length} (${removed.join(", ") || "none"}); kept ${kept.length} (${kept.join(", ") || "none"}).${removed.length ? ` Moved to ${archive}.` : ""}`);
+}
+try { resetOnce(); } catch (e) { console.error("Old accounts: could not remove them:", e); }
 if (directory) { for (const id of spaceIds()) inSpace(id, syncLookup); }

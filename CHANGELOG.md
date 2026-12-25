@@ -2,6 +2,9 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.13.1, 25 December 2026
+- Removing old accounts on a hosted ObeyMe, once: set OBEYME_RESET_ONCE to any word and OBEYME_RESET_KEEP to the emails whose company accounts must stay, then restart. Every other company account is moved out of use into removed/<date>/ in the data directory (not deleted), its emails are free to sign up again, and the word is remembered so a later restart does not remove new accounts. The log says what was kept and removed.
+
 ## 0.13.0, 25 December 2026
 - A live face check before a new account is opened on the hosted ObeyMe, so bots, scripts and AI agents cannot sign up. The person does three random challenges in front of the camera (turn your head left or right, close your eyes, smile), always including a head turn, in an order the server chooses.
 - It runs on this computer's camera or on a phone: the computer shows a QR code, the phone does the check with its own one-time code, and the computer moves on to "Congratulations, you're verified" by itself.
