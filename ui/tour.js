@@ -22,11 +22,11 @@
       {
         title: "Welcome",
         pose: "wave",
-        say: "Hi, welcome to ObeyMe, by Bash Lucent. The most important company of the last decade built intelligence. The next one will govern it. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside Nigeria's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
+        say: "Hi, welcome to ObeyMe, by Bash Lucent. The most important company of the last decade built intelligence. The next one will govern it. ObeyMe is the one door every AI request and every AI agent in your organisation goes through. It keeps your AI inside your country's data rules, makes every agent obey what a person allowed, and records every decision as signed evidence. Let me show you.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
             el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
-            el("p", { text: "Sovereign AI control for Nigerian organisations" }),
+            el("p", { text: "Sovereign AI control for organisations in any country" }),
             hidden(el("div", { class: "ls-toast", text: "Your data. Your AI. Your control." })));
           screen.append(hero);
           await api.wait(1500);
@@ -79,9 +79,9 @@
         },
       },
       {
-        title: "Nigeria's data levels",
+        title: "Your country's data levels",
         pose: "think",
-        say: "NITDA's National Digital Cloud Policy sorts data into four levels. Level one is open. Level two may go abroad only with NITDA's authorisation. Level three must stay in Nigeria, and Level four is the most sensitive. ObeyMe knows these levels, and treats BVNs, NINs, account and card numbers as Level three.",
+        say: "Data is sorted into four levels. Level one is open. Level two may go abroad only with written approval. Level three must stay in the company's country, and Level four is the most sensitive. In Nigeria, NITDA's cloud policy sets these levels, and ObeyMe knows them. and treats BVNs, NINs, account and card numbers as Level three.",
         async build(screen, api) {
           const levels = [
             ["g", "Level 1: open", "May be processed anywhere"],
@@ -249,14 +249,14 @@
         },
       },
       {
-        title: "Built for Nigeria",
+        title: "Built for any country",
         pose: "wave",
-        say: "ObeyMe runs on your own servers or in a Nigerian data centre, with no outside services unless you add them. It is built around NITDA's data levels, the CBN's rule that payment data stays in Nigeria, and the Nigeria Data Protection Act, and it changes when they change. It is made by Bash Lucent. Thank you for watching.",
+        say: "ObeyMe runs on your own servers or in a data centre in your country, with no outside services unless you add them. Each country's rules come as a pack: Nigeria's is built in, and a general pack works anywhere. It changes when the rules change. It is made by Bash Lucent. Thank you for watching.",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" },
             el("img", { class: "wordmark", src: "/logo.png", alt: "ObeyMe" }),
             el("p", { text: "A Bash Lucent product" }),
-            hidden(el("div", { class: "ls-toast", text: "Built around NITDA, CBN and NDPA rules" })));
+            hidden(el("div", { class: "ls-toast", text: "Country rules: Nigeria built in, any country" })));
           screen.append(hero);
           await api.wait(1200);
           await api.reveal(hero.lastChild);

@@ -245,11 +245,12 @@
         await api("/api/login/passkey", { method: "POST", body: { credential } });
         STATE = await api("/api/state"); boot();
       } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
-    } }, window.Passkey.icon(), "Sign in with fingerprint or face") : null;
+    } }, window.Passkey.icon(), "Sign in with a passkey") : null;
+    const pkNote = pkBtn ? h("p", { class: "small muted", text: "Your device asks for its fingerprint, face or PIN. On a computer it may ask you to use your phone or a security key." }) : null;
     const ended = ENDED; ENDED = false;
     authPage(STATE.company ? `Sign in to ${STATE.company.name}` : "Sign in", h("div", {},
       ssoOn() ? [ssoLink(`Sign in with ${STATE.sso.label}`), orLine("or with your ObeyMe password")] : null,
-      form, pkBtn ? [orLine("or"), pkBtn, pkErr] : null), { tabs: "in", lead: ended ? "You were signed out after a while without activity, to keep your account safe. Sign in again." : null });
+      form, pkBtn ? [orLine("or"), pkBtn, pkNote, pkErr] : null), { tabs: "in", lead: ended ? "You were signed out after a while without activity, to keep your account safe. Sign in again." : null });
   }
   // Too many wrong attempts: the form is closed, and the way back in is shown.
   function lockedPage(message) {
@@ -349,7 +350,7 @@
           await api("/api/passkeys", { method: "POST", body: { credential, name: "My first passkey" } });
           authPage("Your account is protected", h("div", {}, h("p", { text: "From now on you sign in with your fingerprint, face or device PIN. Add a second passkey on another device in Settings, so losing one phone never locks you out." }), h("button", { class: "btn wide mt", type: "button", onclick: boot }, "Continue")));
         } catch (x) { pkErr.textContent = x.message; b.disabled = false; }
-      } }, window.Passkey.icon(), "Use fingerprint or face"), pkErr,
+      } }, window.Passkey.icon(), "Add a passkey"), pkErr,
       h("p", { class: "small muted", text: "Or set up an authenticator app:" })) : null;
     authPage("Turn on two-step login", submitter(h("form", { class: "f" }, quick,
       h("p", { text: "1. Install Google Authenticator or Microsoft Authenticator on your phone. 2. Tap + and scan this code. 3. Type the 6 digits it shows." }),
@@ -1166,7 +1167,7 @@ curl ${base}/vault/detokenize \
       const o = await api("/api/passkeys/options", { method: "POST", body: { password: b.password || "" } });
       const credential = await window.Passkey.create(o.options);
       await api("/api/passkeys", { method: "POST", body: { credential, name: b.name } });
-      toast("Passkey added. Next time, sign in with your fingerprint or face."); render();
+      toast("Passkey added. Next time, sign in with your passkey."); render();
     }) : h("p", { class: "small muted", text: "This browser cannot make passkeys. Open ObeyMe on your phone or in an up-to-date browser to add one." });
     return h("div", { class: "card" }, h("h2", { text: "Passkeys" }),
       h("p", { class: "sub", text: "Sign in with your fingerprint, face or device PIN instead of a password and code. A passkey only works on this ObeyMe's real address, so a fake sign-in page cannot steal it, and it counts as two-step login." }),
