@@ -165,8 +165,11 @@
       field("Password", input("password", { type: "password", required: true, minlength: 12, autocomplete: "new-password" }), "At least 12 characters."),
       hosted ? null : field("Installation code", input("code", { required: true, autocomplete: "off" }), "From your IT team: it is printed in the server's log when ObeyMe first starts."),
       h("button", { class: "btn wide", type: "submit" }, hosted ? "Create account" : "Register the company"),
-      hosted ? h("p", { class: "forgot" }, "Already have an account? ", linkBtn("Sign in", loginPage)) : null), async (d) => {
-      const r = await api("/api/setup", { method: "POST", body: d });
+      hosted ? h("p", { class: "forgot" }, "Already have an account? ", linkBtn("Sign in", loginPage)) : null,
+      hosted && STATE.humanCheck ? h("p", { class: "small muted", text: "Next, a 20-second face check shows you are a real person. No photo is kept." }) : null), async (d) => {
+      // New accounts first show a real person is opening them (human.js): the camera check runs in this browser.
+      const hv = hosted && STATE.humanCheck ? await window.HumanCheck.ensure() : {};
+      const r = await api("/api/setup", { method: "POST", body: { ...d, ...hv } });
       if (r.companyKeys && r.companyKeys.length) keysPage(r.companyKeys, d.company, twoStepPage); else twoStepPage();
     }), { lead: hosted ? "Free. Once you are in, you add your company and invite your team." : "You become its owner. You can invite your colleagues after this." });
   }
@@ -272,7 +275,8 @@
       h("button", { class: ssoOn() ? "btn ghost wide" : "btn wide", type: "submit" }, "Join")), async (d) => {
       const code = String(d.code || "").trim();
       if (!invited && /^OBEY/i.test(code.replace(/\s/g, ""))) {
-        const r = await api("/api/join", { method: "POST", body: { email: d.email, name: d.name, password: d.password, key: code } });
+        const hv = STATE.humanCheck ? await window.HumanCheck.ensure() : {};
+        const r = await api("/api/join", { method: "POST", body: { email: d.email, name: d.name, password: d.password, key: code, ...hv } });
         try { localStorage.setItem("om_join", r.requestToken); } catch {}
         return waitingPage(r.requestToken, d.email);
       }
@@ -1294,6 +1298,9 @@ curl ${base}/vault/detokenize \
     const inv = location.hash.match(/^#invite=([A-Za-z0-9_-]+)$/);
     const s = await api("/api/state");
     STATE = s;
+    // A phone that scanned the face-check QR code: it only does the check, then sends the person back to their computer.
+    const hum = location.hash.match(/^#human=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/);
+    if (hum) return window.HumanCheck.phonePage(hum[1], hum[2]);
     if (s.setup) return inv ? joinPage(inv[1]) : setupPage();
     const rst = location.hash.match(/^#reset=([A-Za-z0-9_-]+)$/);
     let waiting = null; try { waiting = localStorage.getItem("om_join"); } catch {}

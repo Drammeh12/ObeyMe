@@ -31,7 +31,7 @@ import * as licence from "./licence.ts";
 import { VERSION } from "./version.ts";
 export { VERSION };
 const UI = resolve(fileURLToPath(new URL("../ui/", import.meta.url)));
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".bin": "application/octet-stream" };
 
 function staticFile(res: ServerResponse, path: string): void {
   const name = path === "/" ? "index.html" : path === "/docs" ? "docs.html" : path === "/trust" ? "trust.html" : path === "/about" ? "about.html" : path === "/nitda" ? "nitda.html" : path === "/terms" ? "terms.html" : path === "/privacy" ? "privacy.html" : path.slice(1);

@@ -59,7 +59,7 @@ export async function startObeyMe(extraEnv: Record<string, string> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "obeyme-"));
   const port = 20000 + Math.floor(Math.random() * 30000);
   const base = `http://127.0.0.1:${port}`;
-  const env = { ...process.env, PORT: String(port), OBEYME_DATA_DIR: dataDir, OBEYME_SETUP_CODE: "setup-code-for-tests", OBEYME_ALLOW_HTTP: "1", ...extraEnv };
+  const env = { ...process.env, PORT: String(port), OBEYME_DATA_DIR: dataDir, OBEYME_SETUP_CODE: "setup-code-for-tests", OBEYME_ALLOW_HTTP: "1", OBEYME_HUMAN_CHECK: "0", ...extraEnv };
   const proc: ChildProcess = spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", join(ROOT, "src/server.ts")], { env, stdio: ["ignore", "ignore", "inherit"] });
   for (let i = 0; i < 100; i++) { try { await fetch(base + "/health"); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
   return { base, dataDir, proc, stop: () => { proc.kill(); rmSync(dataDir, { recursive: true, force: true }); } };

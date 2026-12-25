@@ -2,6 +2,7 @@
  * The dashboard's API (/api/...), for people signed in with a session.
  * Every change a person makes is recorded as a receipt with who made it.
  */
+import * as human from "./human.ts";
 import * as packs from "./packs.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, now, setting, setSetting, HOSTED, inSpace, lookup, spaceExists, syncLookup, createSpace, companyCount } from "./db.ts";
@@ -105,9 +106,19 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
 
     // ---------- without a session ----------
     if (method === "GET" && path === "/api/state") {
-      if (HOSTED && (req as any)._visitor) return json(res, 200, { hosted: true, setup: false, user: null, twoStepNeeded: false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), shield: { connected: shield.connected() }, sso: { enabled: false, label: null }, company: null, version: VERSION }), true;
+      if (HOSTED && (req as any)._visitor) return json(res, 200, { hosted: true, setup: false, user: null, twoStepNeeded: false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), humanCheck: human.required(), shield: { connected: shield.connected() }, sso: { enabled: false, label: null }, company: null, version: VERSION }), true;
       const s = auth.session(cookies(req).om_session);
-      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, hosted: HOSTED, version: VERSION }), true;
+      return json(res, 200, { setup: auth.needsSetup(), user: s ? reg.publicUser(s.user) : null, twoStepNeeded: s ? !s.twoStep : false, roles: auth.ROLE_TEXT, installation: install.facts(), rules: packs.publicPack(), humanCheck: human.required(), shield: { connected: shield.connected() }, sso: { enabled: sso.enabled(), label: sso.config()?.label ?? null }, company: auth.org() ? { name: auth.org()!.name, domain: auth.org()!.domain } : null, hosted: HOSTED, version: VERSION }), true;
+    }
+    // ---------- the live face check, before an account is opened (see human.ts) ----------
+    if (method === "POST" && path.startsWith("/api/human/")) {
+      // Starting and answering are limited like sign-in; the computer asking "is the phone done yet?" is not.
+      if ((path === "/api/human/start" || path === "/api/human/result") && !loginLimit(`human:${ip}:${path}`)) throw new HttpError(429, "Too many checks from this connection. Wait 15 minutes.", "rate_limited");
+      const b = await readJson(req);
+      if (path === "/api/human/start") return json(res, 200, human.start()), true;
+      if (path === "/api/human/phone") return json(res, 200, human.forPhone(b)), true;
+      if (path === "/api/human/result") return json(res, 200, human.submit(b)), true;
+      if (path === "/api/human/status") return json(res, 200, human.status(b)), true;
     }
     if (method === "POST" && path === "/api/setup") {
       if (!loginLimit(`setup:${ip}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
@@ -133,6 +144,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       auth.checkNewPassword(b.password);
       if (lookup("email", email)) throw new HttpError(409, "There is already an ObeyMe account with that email. Sign in instead.", "exists");
       if (companyCount() >= MAX_COMPANIES) throw new HttpError(503, "New company accounts are paused for now. Contact Bash Lucent.", "full");
+      human.consume(b.humanId, b.humanSecret);
       const id = createSpace(clean(b.company, 120) || clean(b.name, 80));
       return inSpace(id, () => register(auth.setupCode()!));
     }
@@ -209,6 +221,7 @@ async function apiInner(req: IncomingMessage, res: ServerResponse, url: URL, pat
       if (!loginLimit(`join:${ip}`) || !loginLimit(`join:${email}`)) throw new HttpError(429, "Too many attempts. Wait 15 minutes.", "rate_limited");
       try {
         await refuseLeaked(b.password);
+        human.consume(b.humanId, b.humanSecret);
         const r = auth.requestToJoin(email, String(b.name ?? ""), String(b.password ?? ""), String(b.key ?? ""));
         issue({ kind: "admin.join-requested", decision: "RECORD", reason: `${email} asked to join with a company key; the key was used up and the request waits for an owner or admin.`, policy: "administration", actor: { id: r.request.id, email } });
         return json(res, 201, { requestToken: r.token, status: "pending" }), true;

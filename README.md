@@ -34,7 +34,7 @@ Companies want to use AI agents, but someone must control them. ObeyMe started i
 
 ObeyMe is one product for all of this. It started with Nigeria's rules and works for any company, in any country.
 
-## What works today (version 0.12)
+## What works today (version 0.13)
 
 | | Status |
 |---|---|

@@ -2,6 +2,12 @@
 
 Every version, with its date and what changed. When NITDA, the CBN or the Nigeria Data Protection Commission publish a new or changed rule, the version that responds to it says so here (see the terms, section 3).
 
+## 0.13.0, 25 December 2026
+- A live face check before a new account is opened on the hosted ObeyMe, so bots, scripts and AI agents cannot sign up. The person does three random challenges in front of the camera (turn your head left or right, close your eyes, smile), always including a head turn, in an order the server chooses.
+- It runs on this computer's camera or on a phone: the computer shows a QR code, the phone does the check with its own one-time code, and the computer moves on to "Congratulations, you're verified" by itself.
+- Private by design: a small open-source face model (face-api, MIT licence, about 2 MB, served by ObeyMe itself) runs in the browser. Only measurements and times are sent, never a picture, and nothing about the face is kept. The server checks the order, human speed and a neutral start before each movement; a passed check opens one account, once, within 15 minutes.
+- On by default for hosted ObeyMe; OBEYME_HUMAN_CHECK=1 turns it on for any installation (company-key joins too), =0 turns it off. The privacy page explains it.
+
 ## 0.12.0, 25 December 2026
 - ObeyMe is now for any company using AI agents, in any country. Agents, permissions, approvals, the kill switch, the four data levels, the Vault and signed receipts work the same everywhere; what changes between countries is the data rules.
 - Country rule packs, chosen in Settings > Country rules. Nigeria (the default, unchanged): NITDA's data levels, the CBN's payment-data rule and the Nigeria Data Protection Act, amounts in naira. General: the same four data levels for any country, with Level 3 and 4 kept in the company's own country and Level 2 abroad only with written approval, pointing to no specific law, amounts in dollars.
